@@ -159,6 +159,8 @@ struct LibraryData: Codable {
     var channels: [Channel] = []
     var movies: [VodItem] = []
     var series: [SeriesItem] = []
+    /// Yayın akışı (XMLTV) adresi: Xtream xmltv.php ya da M3U başlığındaki url-tvg
+    var epgURL: String?
 }
 
 /// Liste başına favoriler, son izlenenler, kaldığın yerler.

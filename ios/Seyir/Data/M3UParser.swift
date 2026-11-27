@@ -8,6 +8,16 @@ enum M3UParser {
         try! NSRegularExpression(pattern: "([A-Za-z0-9_\\-]+)=\"([^\"]*)\"", options: [])
     }()
 
+    /// #EXTM3U satırındaki url-tvg / x-tvg-url (birden fazlaysa ilki)
+    static func headerEPG(_ text: String) -> String? {
+        guard let firstLine = text.split(whereSeparator: { $0.isNewline }).first.map(String.init),
+              firstLine.uppercased().hasPrefix("#EXTM3U") else { return nil }
+        let attrs = attributes(of: firstLine)
+        guard let v = attrs["url-tvg"] ?? attrs["x-tvg-url"] ?? attrs["tvg-url"] else { return nil }
+        let first = v.split(separator: ",").first.map { String($0).trimmed } ?? ""
+        return first.isEmpty ? nil : first
+    }
+
     static func parse(_ text: String) -> [Channel] {
         var result: [Channel] = []
         result.reserveCapacity(2048)

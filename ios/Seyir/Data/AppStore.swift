@@ -23,6 +23,8 @@ final class AppStore: ObservableObject {
     @Published private(set) var progress: [String: WatchProgress] = [:]
     @Published private(set) var lastEpisode: [String: String] = [:]
     @Published private(set) var locks: Set<String> = []
+    /// Etkin listenin yayın akışı adresi
+    @Published private(set) var epgURL: String?
 
     private(set) var byKey: [String: Channel] = [:]
     /// Grup başına adet (çiplerde gösterilir)
@@ -64,14 +66,16 @@ final class AppStore: ObservableObject {
             let live = try await liveTask
             let mv = await moviesTask ?? []
             let sr = await seriesTask ?? []
-            return (LibraryData(channels: live, movies: mv, series: sr), acc)
+            return (LibraryData(channels: live, movies: mv, series: sr, epgURL: api.xmltvURL), acc)
         case .m3u:
             guard let url = URL(string: p.server.trimmed), url.scheme != nil else { throw AppError.badAddress }
             let data = try await Net.data(url)
             let text = String(decoding: data, as: UTF8.self)
             let all = M3UParser.parse(text)
             if all.isEmpty { throw AppError.empty }
-            return (M3UParser.split(all), nil)
+            var lib = M3UParser.split(all)
+            lib.epgURL = M3UParser.headerEPG(text)
+            return (lib, nil)
         }
     }
 
@@ -241,6 +245,18 @@ final class AppStore: ObservableObject {
         saveState()
     }
 
+    /// Önbelleği (kanal/film/dizi kopyası, logolar) temizleyip listeyi yeniden indirir.
+    func clearCacheAndReload() {
+        for p in playlists { Disk.removeCache(cacheName(p)) }
+        URLCache.shared.removeAllCachedResponses()
+        reload()
+    }
+
+    /// Önbellek boyutu (bayt)
+    var cacheSize: Int {
+        Disk.cacheSize() + URLCache.shared.currentDiskUsage
+    }
+
     var lockedCount: Int {
         channels.filter { isLocked($0) }.count + movies.filter { isLocked($0) }.count + series.filter { isLocked($0) }.count
     }
@@ -248,6 +264,7 @@ final class AppStore: ObservableObject {
     // MARK: - İç işler
 
     private func apply(_ lib: LibraryData) {
+        epgURL = lib.epgURL
         channels = lib.channels
         groups = AppStore.groupOrder(lib.channels.map(\.group))
         movies = lib.movies
@@ -346,6 +363,12 @@ enum Disk {
 
     static func saveCache<T: Encodable>(_ value: T, to name: String) {
         write(value, at: cacheDir.appendingPathComponent(name))
+    }
+
+    static func cacheSize() -> Int {
+        let fm = FileManager.default
+        guard let files = try? fm.contentsOfDirectory(at: cacheDir, includingPropertiesForKeys: [.fileSizeKey]) else { return 0 }
+        return files.reduce(0) { $0 + ((try? $1.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) }
     }
 
     static func removeCache(_ name: String) {

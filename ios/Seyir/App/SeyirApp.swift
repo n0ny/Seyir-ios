@@ -7,6 +7,7 @@ struct SeyirApp: App {
     @StateObject private var store = AppStore()
     @StateObject private var lock = LockManager()
     @StateObject private var pro = ProStore()
+    @StateObject private var epg = EPGStore()
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
@@ -23,6 +24,7 @@ struct SeyirApp: App {
                 .environmentObject(store)
                 .environmentObject(lock)
                 .environmentObject(pro)
+                .environmentObject(epg)
         }
         .onChange(of: scenePhase) { phase in
             // Uygulama arka plana geçince kilit her durumda kapanır
@@ -58,6 +60,13 @@ struct RootView: View {
 struct MainTabs: View {
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var pro: ProStore
+    @EnvironmentObject private var store: AppStore
+    @EnvironmentObject private var epg: EPGStore
+
+    /// Liste, kanal sayısı ya da ayar değişince yayın akışı yeniden denenir
+    private var epgKey: String {
+        "\(store.activeId ?? "")|\(store.epgURL ?? "")|\(store.channels.count)|\(settings.epgEnabled)"
+    }
     @Environment(\.theme) private var theme
 
     var body: some View {
@@ -78,6 +87,10 @@ struct MainTabs: View {
             SettingsView()
                 .tabItem { Label(loc("Ayarlar", "Settings"), systemImage: "gearshape") }
                 .tag(3)
+        }
+        .task(id: epgKey) {
+            guard !store.channels.isEmpty else { return }
+            epg.ensure(playlist: store.active, url: store.epgURL, channels: store.channels)
         }
     }
 }

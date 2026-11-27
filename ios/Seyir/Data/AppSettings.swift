@@ -21,6 +21,43 @@ final class AppSettings: ObservableObject {
         didSet { defaults.set(resumeOnLaunch, forKey: "resume_on_launch") }
     }
 
+    // MARK: Oynatıcı
+
+    /// Oynatıcı açılırken ses güçlendirici kademesi (0 kapalı, 1–3). Varsayılan 1.
+    @Published var boostDefault: Int {
+        didSet { defaults.set(boostDefault, forKey: "boost_default") }
+    }
+    /// Arabellek (ms): 1000 hızlı, 1500 normal, 3000 kararlı, 5000 çok kararlı
+    @Published var bufferMs: Int {
+        didSet { defaults.set(bufferMs, forKey: "buffer_ms") }
+    }
+    /// Xtream canlı yayın biçimi: "ts" ya da "m3u8"
+    @Published var liveFormat: String {
+        didSet { defaults.set(liveFormat, forKey: "live_format") }
+    }
+    /// Tercih edilen ses dili: "" (yayının varsayılanı), "tr", "en"
+    @Published var audioLang: String {
+        didSet { defaults.set(audioLang, forKey: "audio_lang") }
+    }
+    /// Bölüm bitince sonrakini kendiliğinden başlat
+    @Published var autoNext: Bool {
+        didSet { defaults.set(autoNext, forKey: "auto_next") }
+    }
+
+    // MARK: Yayın akışı
+
+    @Published var epgEnabled: Bool {
+        didSet { defaults.set(epgEnabled, forKey: "epg_enabled") }
+    }
+    /// Saat farkı (−12…+12)
+    @Published var epgShift: Int {
+        didSet { defaults.set(epgShift, forKey: "epg_shift") }
+    }
+    /// Canlı listede yalnız yayın akışı olan kanallar
+    @Published var onlyWithEPG: Bool {
+        didSet { defaults.set(onlyWithEPG, forKey: "only_with_epg") }
+    }
+
     /// Alt menüde seçili sekme (dil/tema değişince ekran yeniden kurulsa da korunur).
     @Published var tab: Int = 0
 
@@ -29,6 +66,15 @@ final class AppSettings: ObservableObject {
         language = lang
         themeId = UserDefaults.standard.string(forKey: "theme") ?? AppTheme.all[0].id
         resumeOnLaunch = (UserDefaults.standard.object(forKey: "resume_on_launch") as? Bool) ?? true
+        let d = UserDefaults.standard
+        boostDefault = (d.object(forKey: "boost_default") as? Int) ?? 1
+        bufferMs = (d.object(forKey: "buffer_ms") as? Int) ?? 1500
+        liveFormat = d.string(forKey: "live_format") ?? "ts"
+        audioLang = d.string(forKey: "audio_lang") ?? ""
+        autoNext = (d.object(forKey: "auto_next") as? Bool) ?? true
+        epgEnabled = (d.object(forKey: "epg_enabled") as? Bool) ?? true
+        epgShift = d.integer(forKey: "epg_shift")
+        onlyWithEPG = d.bool(forKey: "only_with_epg")
         Lang.current = (lang == "system") ? Lang.device : lang
     }
 

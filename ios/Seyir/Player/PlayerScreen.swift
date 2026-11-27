@@ -24,6 +24,7 @@ struct PlayerScreen: View {
     @EnvironmentObject private var store: AppStore
     @EnvironmentObject private var lock: LockManager
     @EnvironmentObject private var pro: ProStore
+    @EnvironmentObject private var epg: EPGStore
     @Environment(\.dismiss) private var dismiss
     @Environment(\.theme) private var theme
 
@@ -42,6 +43,9 @@ struct PlayerScreen: View {
     @State private var showLockHint = false
     @State private var unlockPressing = false
     @State private var lockHintWork: DispatchWorkItem?
+    @State private var boostToast: Int?
+    @State private var toastWork: DispatchWorkItem?
+    @State private var scheduleFor: Channel?
 
     init(request: PlayRequest) {
         _model = StateObject(wrappedValue: PlayerModel(request: request))
@@ -71,6 +75,7 @@ struct PlayerScreen: View {
                         .clipped()
                     if split {
                         ChannelPickerList(list: model.list, current: model.index, theme: theme,
+                                          nowTitle: { ch in epg.current(for: ch).map { clockText($0.start) + "  " + $0.title } },
                                           onPick: { i in pick(i) })
                             .padding(.bottom, insets.bottom)
                             .background(theme.bgTop)
@@ -104,7 +109,9 @@ struct PlayerScreen: View {
                             .padding(.top, max(insets.top, 12))
                             .padding(.bottom, 6)
                             ChannelPickerList(list: model.list, current: model.index, theme: theme, dark: true,
-                                              showHeader: false, onPick: { i in pick(i) })
+                                              showHeader: false,
+                                              nowTitle: { ch in epg.current(for: ch).map { clockText($0.start) + "  " + $0.title } },
+                                              onPick: { i in pick(i) })
                         }
                         .padding(.leading, insets.leading)
                         .frame(width: min(380, fullW * 0.45) + insets.leading, height: fullH)
@@ -150,6 +157,18 @@ struct PlayerScreen: View {
         }
         .onChange(of: model.sleepFired) { fired in
             if fired { close() }
+        }
+        .task(id: model.index) {
+            // Xtream: bu kanalın akışı yoksa kısa akışı iste
+            if model.isLive, let ch = model.current {
+                await epg.loadShort(for: ch, playlist: store.active)
+            }
+        }
+        .sheet(item: $scheduleFor, onDismiss: { scheduleHide() }) { ch in
+            EPGScheduleSheet(channel: ch)
+                .environmentObject(epg)
+                .environmentObject(store)
+                .environment(\.theme, theme)
         }
         .pinSheet($pinRequest, lock: lock, theme: theme)
         .paywall($showPaywall, pro: pro, theme: theme)
@@ -213,6 +232,12 @@ struct PlayerScreen: View {
             if let left = model.sleepRemaining, left <= 60 {
                 sleepWarning(left)
             }
+
+            if let level = boostToast {
+                boostToastView(level)
+                    .transition(.opacity.combined(with: .scale(scale: 0.9)))
+                    .allowsHitTesting(false)
+            }
         }
         .contentShape(Rectangle())
         .onTapGesture {
@@ -269,16 +294,39 @@ struct PlayerScreen: View {
 
             if let ch = model.current {
                 ChannelLogo(channel: ch, size: compact ? 32 : 38)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(ch.name)
-                        .font(compact ? .subheadline.weight(.semibold) : .headline)
-                        .foregroundStyle(.white)
-                        .lineLimit(1)
-                    Text(ch.groupTitle)
-                        .font(.caption)
-                        .foregroundStyle(.white.opacity(0.7))
-                        .lineLimit(1)
+                Button {
+                    if model.isLive {
+                        hideWork?.cancel()
+                        scheduleFor = ch
+                    }
+                } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(ch.name)
+                            .font(compact ? .subheadline.weight(.semibold) : .headline)
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                        if model.isLive, let p = epg.current(for: ch) {
+                            HStack(spacing: 4) {
+                                Text("\(clockText(p.start))–\(clockText(p.end))")
+                                    .font(.caption.monospacedDigit().weight(.semibold))
+                                    .foregroundStyle(theme.accent)
+                                Text(p.title)
+                                    .font(.caption)
+                                    .foregroundStyle(.white.opacity(0.85))
+                                    .lineLimit(1)
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 9, weight: .bold))
+                                    .foregroundStyle(.white.opacity(0.6))
+                            }
+                        } else {
+                            Text(ch.groupTitle)
+                                .font(.caption)
+                                .foregroundStyle(.white.opacity(0.7))
+                                .lineLimit(1)
+                        }
+                    }
                 }
+                .buttonStyle(.plain)
                 Spacer(minLength: 4)
                 if model.isLive {
                     let fav = store.isFavorite(ch)
@@ -376,6 +424,12 @@ struct PlayerScreen: View {
                         .lineLimit(1)
                 }
                 Spacer(minLength: 0)
+                if model.isLive && model.previousIndex != nil {
+                    roundButton("arrow.uturn.backward", size: size, label: loc("Önceki kanala dön", "Back to previous channel")) {
+                        model.back()
+                        flashControls()
+                    }
+                }
                 sleepButton(size: size)
                 boostButton(size: size)
                 roundButton("captions.bubble", size: size, label: loc("Ses ve altyazı", "Audio and subtitles")) {
@@ -506,6 +560,49 @@ struct PlayerScreen: View {
         .background(Color.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 
+    // MARK: - Ses güçlendirici bilgisi
+
+    private func showBoostToast(_ level: Int) {
+        toastWork?.cancel()
+        withAnimation(.easeOut(duration: 0.2)) { boostToast = level }
+        let work = DispatchWorkItem {
+            withAnimation(.easeIn(duration: 0.25)) { boostToast = nil }
+        }
+        toastWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.8, execute: work)
+    }
+
+    private func boostToastView(_ level: Int) -> some View {
+        VStack(spacing: 8) {
+            Image(systemName: level == 0 ? "speaker.wave.1" : "speaker.wave.3.fill")
+                .font(.system(size: 26, weight: .semibold))
+                .foregroundStyle(level == 0 ? AnyShapeStyle(Color.white) : AnyShapeStyle(theme.accentGradient))
+            Text(level == 0 ? loc("Ses güçlendirici kapalı", "Volume boost off")
+                            : loc("Ses güçlendirici · \(level)", "Volume boost · \(level)"))
+                .font(.headline)
+                .foregroundStyle(.white)
+            if level > 0 {
+                HStack(spacing: 4) {
+                    ForEach(1...3, id: \.self) { i in
+                        Capsule()
+                            .fill(i <= level ? AnyShapeStyle(theme.accentGradient) : AnyShapeStyle(Color.white.opacity(0.25)))
+                            .frame(width: 22, height: 5)
+                    }
+                }
+                Text(loc("Kısık sesli yayınlarda sesi yükseltir", "Makes quiet streams louder"))
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.75))
+            } else {
+                Text(loc("Normal ses düzeyi", "Normal volume"))
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.75))
+            }
+        }
+        .padding(.horizontal, 22)
+        .padding(.vertical, 16)
+        .background(Color.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
     // MARK: - Ekran kilidi
 
     private func lockScreen() {
@@ -616,6 +713,7 @@ struct PlayerScreen: View {
         Button {
             if pro.isPro {
                 model.cycleBoost()
+                showBoostToast(model.boost)
                 scheduleHide()
             } else {
                 hideWork?.cancel()
@@ -770,6 +868,7 @@ struct ChannelPickerList: View {
     let theme: AppTheme
     var dark = false
     var showHeader = true
+    var nowTitle: (@MainActor (Channel) -> String?)? = nil
     let onPick: (Int) -> Void
 
     @State private var query = ""
@@ -854,10 +953,17 @@ struct ChannelPickerList: View {
                     .font(.subheadline.weight(playing ? .bold : .semibold))
                     .foregroundStyle(playing ? theme.accent : textColor)
                     .lineLimit(1)
-                Text(ch.groupTitle)
-                    .font(.caption2)
-                    .foregroundStyle(dimColor)
-                    .lineLimit(1)
+                if let now = nowTitle?(ch) {
+                    Text(now)
+                        .font(.caption2)
+                        .foregroundStyle(playing ? theme.accent.opacity(0.9) : dimColor)
+                        .lineLimit(1)
+                } else {
+                    Text(ch.groupTitle)
+                        .font(.caption2)
+                        .foregroundStyle(dimColor)
+                        .lineLimit(1)
+                }
             }
             Spacer(minLength: 4)
             if playing {

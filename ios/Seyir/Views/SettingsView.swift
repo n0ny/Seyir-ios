@@ -6,10 +6,12 @@ struct SettingsView: View {
     @EnvironmentObject private var store: AppStore
     @EnvironmentObject private var lock: LockManager
     @EnvironmentObject private var pro: ProStore
+    @EnvironmentObject private var epg: EPGStore
     @Environment(\.theme) private var theme
 
     @State private var showAdd = false
     @State private var showPaywall = false
+    @State private var confirmClearCache = false
     @State private var toDelete: Playlist?
     @State private var renaming: Playlist?
     @State private var newName = ""
@@ -27,6 +29,8 @@ struct SettingsView: View {
                     }
                     listsSection
                     themeSection
+                    playerSection
+                    epgSection
                     lockSection
                     languageSection
                     generalSection
@@ -388,6 +392,153 @@ struct SettingsView: View {
         }
     }
 
+    // MARK: - Oynatıcı
+
+    private var playerSection: some View {
+        Section {
+            Picker(selection: $settings.boostDefault) {
+                Text(loc("Kapalı", "Off")).tag(0)
+                Text(loc("1. kademe", "Level 1")).tag(1)
+                Text(loc("2. kademe", "Level 2")).tag(2)
+                Text(loc("3. kademe", "Level 3")).tag(3)
+            } label: {
+                Label(loc("Ses güçlendirici", "Volume boost"), systemImage: "speaker.wave.3.fill")
+                    .foregroundStyle(theme.text)
+            }
+            .listRowBackground(theme.surface)
+
+            Picker(selection: $settings.bufferMs) {
+                Text(loc("Hızlı (1 sn)", "Fast (1 s)")).tag(1000)
+                Text(loc("Normal (1,5 sn)", "Normal (1.5 s)")).tag(1500)
+                Text(loc("Kararlı (3 sn)", "Stable (3 s)")).tag(3000)
+                Text(loc("Çok kararlı (5 sn)", "Very stable (5 s)")).tag(5000)
+            } label: {
+                Label(loc("Arabellek", "Buffer"), systemImage: "hourglass")
+                    .foregroundStyle(theme.text)
+            }
+            .listRowBackground(theme.surface)
+
+            Picker(selection: $settings.audioLang) {
+                Text(loc("Yayının varsayılanı", "Stream default")).tag("")
+                Text("Türkçe").tag("tr")
+                Text("English").tag("en")
+            } label: {
+                Label(loc("Tercih edilen ses dili", "Preferred audio language"), systemImage: "waveform")
+                    .foregroundStyle(theme.text)
+            }
+            .listRowBackground(theme.surface)
+
+            if store.active?.kind == .xtream {
+                Picker(selection: Binding(get: { settings.liveFormat }, set: { v in
+                    guard v != settings.liveFormat else { return }
+                    settings.liveFormat = v
+                    store.reload()
+                })) {
+                    Text("TS").tag("ts")
+                    Text("HLS (m3u8)").tag("m3u8")
+                } label: {
+                    Label(loc("Canlı yayın biçimi", "Live stream format"), systemImage: "antenna.radiowaves.left.and.right")
+                        .foregroundStyle(theme.text)
+                }
+                .listRowBackground(theme.surface)
+            }
+
+            Toggle(isOn: $settings.autoNext) {
+                Label(loc("Sonraki bölümü otomatik başlat", "Autoplay next episode"), systemImage: "forward.end.alt")
+                    .foregroundStyle(theme.text)
+            }
+            .tint(theme.accent)
+            .listRowBackground(theme.surface)
+        } header: {
+            header(loc("Oynatıcı", "Player"))
+        } footer: {
+            Text(loc("Ses güçlendirici: bazı film ve kanallarda ses düşük çıkıyorsa açın; oynatıcıdaki hoparlör düğmesiyle 1 → 2 → 3 diye kademeli artırabilirsiniz. Yüksek kademede bazı yayınlarda cızırtı olabilir, o zaman bir kademe düşürün. Burada seçtiğiniz kademe oynatıcı açılırken kullanılır.\n\nArabellek: görüntü sık sık takılıyorsa \"Kararlı\" seçin; kanal daha geç açılır ama daha az donar. Canlı yayın biçimi: bazı kanallar açılmıyorsa HLS'yi deneyin.",
+                     "Volume boost: if some movies or channels are too quiet, turn it on; use the speaker button in the player to raise it step by step (1 → 2 → 3). Higher levels may crackle on some streams; lower it one step if so. The level chosen here is used when the player opens.\n\nBuffer: if the picture often stutters, choose \"Stable\"; channels open a little later but freeze less. Live stream format: if some channels don't open, try HLS."))
+                .foregroundStyle(theme.textDim)
+        }
+    }
+
+    // MARK: - Yayın akışı
+
+    private var epgSection: some View {
+        Section {
+            Toggle(isOn: Binding(get: { settings.epgEnabled }, set: { v in
+                settings.epgEnabled = v
+                epg.ensure(playlist: store.active, url: store.epgURL, channels: store.channels, force: v)
+            })) {
+                Label(loc("Yayın akışını göster", "Show TV guide"), systemImage: "calendar")
+                    .foregroundStyle(theme.text)
+            }
+            .tint(theme.accent)
+            .listRowBackground(theme.surface)
+
+            if settings.epgEnabled {
+                Stepper(value: Binding(get: { settings.epgShift }, set: { v in
+                    settings.epgShift = v
+                    epg.touch()
+                }), in: -12...12) {
+                    HStack {
+                        Label(loc("Zaman kaydırma", "Time shift"), systemImage: "clock.arrow.2.circlepath")
+                            .foregroundStyle(theme.text)
+                        Spacer()
+                        Text(settings.epgShift == 0 ? loc("Yok", "None")
+                             : (settings.epgShift > 0 ? "+\(settings.epgShift) " : "\(settings.epgShift) ") + loc("sa", "h"))
+                            .font(.subheadline.monospacedDigit())
+                            .foregroundStyle(theme.textDim)
+                    }
+                }
+                .listRowBackground(theme.surface)
+
+                Toggle(isOn: $settings.onlyWithEPG) {
+                    Label(loc("Yalnız yayın akışı olan kanallar", "Only channels with a guide"), systemImage: "line.3.horizontal.decrease.circle")
+                        .foregroundStyle(theme.text)
+                }
+                .tint(theme.accent)
+                .listRowBackground(theme.surface)
+
+                Button {
+                    epg.ensure(playlist: store.active, url: store.epgURL, channels: store.channels, force: true)
+                } label: {
+                    HStack {
+                        Label(loc("Yayın akışını şimdi güncelle", "Update guide now"), systemImage: "arrow.triangle.2.circlepath")
+                            .foregroundStyle(theme.text)
+                        Spacer()
+                        if epg.loading { ProgressView() }
+                    }
+                }
+                .disabled(epg.loading || store.epgURL == nil)
+                .listRowBackground(theme.surface)
+            }
+        } header: {
+            header(loc("Yayın akışı", "TV guide"))
+        } footer: {
+            Text(epgStatus)
+                .foregroundStyle(theme.textDim)
+        }
+    }
+
+    private var epgStatus: String {
+        if !settings.epgEnabled { return loc("Kapalı.", "Off.") }
+        if store.epgURL == nil {
+            return loc("Bu liste yayın akışı adresi göndermiyor.", "This list does not provide a guide address.")
+        }
+        if epg.loading { return loc("İndiriliyor… Büyük listelerde bir dakika sürebilir.", "Downloading… This can take a minute for big lists.") }
+        if let e = epg.errorText { return e }
+        var parts: [String] = []
+        parts.append(loc("\(formatCount(epg.channelCount)) kanal · \(formatCount(epg.programCount)) program",
+                         "\(formatCount(epg.channelCount)) channels · \(formatCount(epg.programCount)) programs"))
+        if let d = epg.lastUpdated {
+            let f = DateFormatter()
+            f.locale = Locale(identifier: Lang.current == "en" ? "en_GB" : "tr_TR")
+            f.dateStyle = .short
+            f.timeStyle = .short
+            parts.append(loc("Son güncelleme: \(f.string(from: d))", "Last update: \(f.string(from: d))"))
+        }
+        parts.append(loc("Saatler kaymışsa Zaman kaydırma ile düzeltebilirsin. Akış 6 saatte bir kendiliğinden yenilenir.",
+                         "If times look off, fix them with Time shift. The guide refreshes itself every 6 hours."))
+        return parts.joined(separator: "\n")
+    }
+
     // MARK: - Genel
 
     private var generalSection: some View {
@@ -408,6 +559,32 @@ struct SettingsView: View {
             .listRowBackground(theme.surface)
 
             Button {
+                confirmClearCache = true
+            } label: {
+                HStack {
+                    Label(loc("Önbelleği temizle ve listeyi yeniden indir", "Clear cache and re-download list"), systemImage: "trash")
+                        .foregroundStyle(theme.text)
+                    Spacer()
+                    Text(ByteCountFormatter.string(fromByteCount: Int64(store.cacheSize), countStyle: .file))
+                        .font(.subheadline.monospacedDigit())
+                        .foregroundStyle(theme.textDim)
+                }
+            }
+            .disabled(store.loading)
+            .listRowBackground(theme.surface)
+            .confirmationDialog(loc("Önbellek temizlensin mi?", "Clear the cache?"), isPresented: $confirmClearCache, titleVisibility: .visible) {
+                Button(loc("Temizle ve yeniden indir", "Clear and re-download"), role: .destructive) {
+                    if let p = store.active { epg.clearCache(for: p) }
+                    store.clearCacheAndReload()
+                    epg.ensure(playlist: store.active, url: store.epgURL, channels: store.channels, force: true)
+                }
+                Button(loc("Vazgeç", "Cancel"), role: .cancel) {}
+            } message: {
+                Text(loc("Kanal, film ve dizi listelerinin kopyası, logolar ve yayın akışı silinip yeniden indirilir. Favoriler, kaldığın yerler ve kilitler silinmez.",
+                         "Copies of channel, movie and series lists, logos and the guide are deleted and downloaded again. Favorites, resume positions and locks are kept."))
+            }
+
+            Button {
                 showPrivacy = true
             } label: {
                 Label(loc("Gizlilik politikası", "Privacy policy"), systemImage: "hand.raised")
@@ -416,6 +593,10 @@ struct SettingsView: View {
             .listRowBackground(theme.surface)
         } header: {
             header(loc("Genel", "General"))
+        } footer: {
+            Text(loc("Kanallar ya da logolar güncel değilse veya liste hatalı görünüyorsa önbelleği temizleyin.",
+                     "If channels or logos look outdated or the list looks wrong, clear the cache."))
+                .foregroundStyle(theme.textDim)
         }
     }
 

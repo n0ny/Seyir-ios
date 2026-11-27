@@ -35,7 +35,9 @@ final class PlayerModel: ObservableObject {
     @Published private(set) var currentAudio: Int32 = -1
     @Published private(set) var currentSubtitle: Int32 = -1
     /// Ses güçlendirici: 0 kapalı, 1-2-3 seviye (cihazda saklanır)
-    @Published private(set) var boost: Int = min(max(UserDefaults.standard.integer(forKey: "boost"), 0), 3)
+    @Published private(set) var boost: Int = min(max((UserDefaults.standard.object(forKey: "boost_default") as? Int) ?? 1, 0), 3)
+    /// Canlıda bir önceki kanal (geri dön düğmesi)
+    @Published private(set) var previousIndex: Int?
     /// Film/bölüm: saniye
     @Published private(set) var position: Double = 0
     @Published private(set) var duration: Double = 0
@@ -84,6 +86,7 @@ final class PlayerModel: ObservableObject {
 
     func play(at i: Int) {
         guard list.indices.contains(i) else { return }
+        if isLive && i != index && list.indices.contains(index) { previousIndex = index }
         index = i
         reconnects = 0
         open(list[i])
@@ -107,6 +110,12 @@ final class PlayerModel: ObservableObject {
             pendingStart = 0
             play(at: index - 1)
         }
+    }
+
+    /// Bir önceki kanala dön (iki kanal arasında gidip gelmek için)
+    func back() {
+        guard let p = previousIndex, list.indices.contains(p) else { return }
+        play(at: p)
     }
 
     func retry() {
@@ -190,9 +199,9 @@ final class PlayerModel: ObservableObject {
         sleepFired = true
     }
 
+    /// Bu oturumda kademeyi değiştirir (açılış kademesi Ayarlar'dan).
     func cycleBoost() {
         boost = (boost + 1) % 4
-        UserDefaults.standard.set(boost, forKey: "boost")
         applyBoost()
     }
 
@@ -227,9 +236,14 @@ final class PlayerModel: ObservableObject {
             return
         }
         let media = VLCMedia(url: url)
-        media.addOption(":network-caching=1500")
+        let d = UserDefaults.standard
+        let buffer = (d.object(forKey: "buffer_ms") as? Int) ?? 1500
+        media.addOption(":network-caching=\(buffer)")
+        if let lang = d.string(forKey: "audio_lang"), !lang.isEmpty {
+            media.addOption(lang == "tr" ? ":audio-language=tur,tr" : ":audio-language=eng,en")
+        }
         if isLive {
-            media.addOption(":live-caching=1500")
+            media.addOption(":live-caching=\(buffer)")
         } else if pendingStart > 5 {
             // Kaldığın yerden başla
             media.addOption(":start-time=\(Int(pendingStart))")
@@ -277,9 +291,10 @@ final class PlayerModel: ObservableObject {
                 // Film/bölüm bitti
                 buffering = false
                 if duration > 0 { position = duration }
+                let autoNext = (UserDefaults.standard.object(forKey: "auto_next") as? Bool) ?? true
                 if sleepAtEnd {
                     fireSleep()
-                } else if hasNext {
+                } else if hasNext && autoNext {
                     next()
                 } else {
                     finished = true

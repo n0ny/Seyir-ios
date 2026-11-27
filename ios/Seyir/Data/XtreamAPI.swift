@@ -307,10 +307,46 @@ struct XtreamAPI {
         return (details, eps)
     }
 
+    /// Canlı yayın biçimi: Ayarlar > Akış biçimi (ts varsayılan, VLC sorunsuz açar; m3u8 = HLS)
     private func streamExtension(_ ext: String?) -> String {
-        // Canlı yayınlarda varsayılan .ts (VLC sorunsuz açar)
+        let pref = UserDefaults.standard.string(forKey: "live_format") ?? "ts"
+        if pref == "m3u8" { return "m3u8" }
         guard let e = ext?.trimmed.lowercased(), !e.isEmpty else { return "ts" }
         return e
+    }
+
+    /// Yayın akışı (XMLTV) adresi
+    var xmltvURL: String? {
+        guard var comps = URLComponents(string: server + "/xmltv.php") else { return nil }
+        comps.queryItems = [URLQueryItem(name: "username", value: username),
+                            URLQueryItem(name: "password", value: password)]
+        comps.percentEncodedQuery = comps.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        return comps.url?.absoluteString
+    }
+
+    /// Tek kanalın kısa yayın akışı (başlık ve açıklama base64 gelir)
+    func shortEPG(streamId: String, limit: Int = 20) async throws -> [EPGProgram] {
+        guard let url = apiURL("get_short_epg", extra: [URLQueryItem(name: "stream_id", value: streamId),
+                                                        URLQueryItem(name: "limit", value: String(limit))]) else {
+            throw AppError.badAddress
+        }
+        let data = try await Net.data(url)
+        guard let root = try JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]) as? [String: Any],
+              let list = root["epg_listings"] as? [[String: Any]] else { return [] }
+        func b64(_ v: Any?) -> String? {
+            guard let s = jstr(v), let d = Data(base64Encoded: s), let t = String(data: d, encoding: .utf8) else { return jstr(v) }
+            return t
+        }
+        var out: [EPGProgram] = []
+        for e in list {
+            guard let s = jstr(e["start_timestamp"]).flatMap({ Double($0) }),
+                  let en = jstr(e["stop_timestamp"]).flatMap({ Double($0) }) else { continue }
+            let title = b64(e["title"])?.trimmed ?? "—"
+            let desc = b64(e["description"])?.trimmed
+            out.append(EPGProgram(start: s, end: en, title: title.isEmpty ? "—" : title,
+                                  desc: (desc?.isEmpty ?? true) ? nil : String(desc!.prefix(400))))
+        }
+        return out.sorted { $0.start < $1.start }
     }
 
     private static let pathAllowed: CharacterSet = {

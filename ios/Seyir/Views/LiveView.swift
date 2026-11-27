@@ -17,6 +17,7 @@ struct LiveView: View {
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var lock: LockManager
     @EnvironmentObject private var pro: ProStore
+    @EnvironmentObject private var epg: EPGStore
     @Environment(\.theme) private var theme
 
     @State private var filter: ChannelFilter = .all
@@ -25,6 +26,8 @@ struct LiveView: View {
     @State private var showAdd = false
     @State private var pinRequest: PinRequest?
     @State private var showPaywall = false
+    @State private var showGuide = false
+    @State private var scheduleFor: Channel?
 
     var body: some View {
         let list = visibleChannels
@@ -58,6 +61,14 @@ struct LiveView: View {
                     playlistMenu
                 }
                 ToolbarItem(placement: .navigationBarTrailing) {
+                    Button {
+                        showGuide = true
+                    } label: {
+                        Image(systemName: "calendar")
+                    }
+                    .accessibilityLabel(loc("Rehber", "Guide"))
+                }
+                ToolbarItem(placement: .navigationBarTrailing) {
                     if store.loading {
                         ProgressView()
                     } else {
@@ -77,6 +88,19 @@ struct LiveView: View {
                 .environmentObject(store)
                 .environmentObject(lock)
                 .environmentObject(pro)
+                .environmentObject(epg)
+                .environment(\.theme, theme)
+        }
+        .sheet(isPresented: $showGuide) {
+            GuideView(channels: list) { ch in play(list, ch) }
+                .environmentObject(epg)
+                .environmentObject(store)
+                .environment(\.theme, theme)
+        }
+        .sheet(item: $scheduleFor) { ch in
+            EPGScheduleSheet(channel: ch) { play(list, ch) }
+                .environmentObject(epg)
+                .environmentObject(store)
                 .environment(\.theme, theme)
         }
         .sheet(isPresented: $showAdd) {
@@ -191,6 +215,10 @@ struct LiveView: View {
         case .locked: base = store.channels.filter { store.isLocked($0) }
         case .group(let g): base = store.channels.filter { $0.group == g }
         }
+        // Ayarlar > Yayın akışı > "Yalnız yayın akışı olan kanallar"
+        if settings.onlyWithEPG && settings.epgEnabled && epg.hasData {
+            base = base.filter { epg.hasSchedule($0) }
+        }
         // "Kilitli içeriği listelerde gizle": kilitliler yalnız Kilitli bölümünde (ve açılmış kilitli grupta)
         if lock.hideLocked {
             switch filter {
@@ -241,7 +269,8 @@ struct LiveView: View {
             List {
                 ForEach(list) { ch in
                     let locked = store.isLocked(ch)
-                    ChannelRow(channel: ch, isFavorite: store.isFavorite(ch), isLocked: locked) {
+                    ChannelRow(channel: ch, isFavorite: store.isFavorite(ch), isLocked: locked,
+                               now: locked ? nil : epg.current(for: ch)) {
                         store.toggleFavorite(ch)
                     }
                     .contentShape(Rectangle())
@@ -256,6 +285,13 @@ struct LiveView: View {
                                 Label(loc("Favorilerden çıkar", "Remove from favorites"), systemImage: "star.slash")
                             } else {
                                 Label(loc("Favorilere ekle", "Add to favorites"), systemImage: "star")
+                            }
+                        }
+                        if !locked {
+                            Button {
+                                scheduleFor = ch
+                            } label: {
+                                Label(loc("Yayın akışı", "TV guide"), systemImage: "calendar")
                             }
                         }
                         Button {
@@ -276,6 +312,7 @@ struct LiveView: View {
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
             .scrollDismissesKeyboard(.immediately)
+            .refreshable { store.reload() }
         }
     }
 
@@ -450,6 +487,8 @@ struct ChannelRow: View {
     let channel: Channel
     let isFavorite: Bool
     var isLocked: Bool = false
+    /// Şimdi oynayan program (yayın akışı)
+    var now: EPGProgram? = nil
     let onFavorite: () -> Void
 
     var body: some View {
@@ -470,10 +509,24 @@ struct ChannelRow: View {
                     .font(.body.weight(.semibold))
                     .foregroundStyle(theme.text)
                     .lineLimit(1)
-                Text(channel.groupTitle)
-                    .font(.caption)
-                    .foregroundStyle(theme.textDim)
-                    .lineLimit(1)
+                if let p = now {
+                    HStack(spacing: 4) {
+                        Text(clockText(p.start))
+                            .font(.caption.monospacedDigit().weight(.semibold))
+                            .foregroundStyle(theme.accent)
+                        Text(p.title)
+                            .font(.caption)
+                            .foregroundStyle(theme.text.opacity(0.85))
+                            .lineLimit(1)
+                    }
+                    ThinProgress(value: programProgress(p), tint: theme.accent, track: theme.textDim.opacity(0.2))
+                        .frame(maxWidth: 160)
+                } else {
+                    Text(channel.groupTitle)
+                        .font(.caption)
+                        .foregroundStyle(theme.textDim)
+                        .lineLimit(1)
+                }
             }
             Spacer(minLength: 8)
             Button(action: onFavorite) {
