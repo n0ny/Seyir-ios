@@ -1,0 +1,10 @@
+# Derlemede üretilenler (XcodeGen ve CocoaPods her seferinde yeniden oluşturur)
+Seyir.xcodeproj/
+Seyir.xcworkspace/
+Pods/
+Podfile.lock
+Info.plist
+build/
+DerivedData/
+*.ipa
+.DS_Store

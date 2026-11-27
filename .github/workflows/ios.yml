@@ -1,0 +1,81 @@
+name: iOS
+
+# Sadece ios/ klasörü (ya da bu dosya) değişince çalışır; Android derlemesini etkilemez.
+# macOS dakikası 10 kat sayılır: değişiklikleri toplu gönder. Commit mesajında [skip ci] derlemeyi atlar.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'ios/**'
+      - '.github/workflows/ios.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      VERSION: 0.1.${{ github.run_number }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Araçlar
+        run: |
+          brew install xcodegen
+          which pod || sudo gem install cocoapods
+          xcodebuild -version
+
+      - name: Xcode projesi ve VLCKit
+        working-directory: ios
+        run: |
+          xcodegen generate
+          pod install --repo-update
+
+      - name: Derle (imzasız)
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -workspace Seyir.xcworkspace \
+            -scheme Seyir \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            MARKETING_VERSION="$VERSION" \
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build | tail -n 120
+
+      - name: IPA paketi
+        run: |
+          APP=ios/build/Build/Products/Release-iphoneos/Seyir.app
+          test -d "$APP"
+          mkdir -p out/Payload
+          cp -R "$APP" out/Payload/
+          cd out
+          zip -qry "Seyir-iOS-$VERSION.ipa" Payload
+          ls -lh *.ipa
+
+      - name: Eser olarak yükle
+        uses: actions/upload-artifact@v4
+        with:
+          name: Seyir-iOS-${{ env.VERSION }}
+          path: out/*.ipa
+          retention-days: 30
+
+      - name: Sürüm (Releases)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "ios-$VERSION" "out/Seyir-iOS-$VERSION.ipa" \
+            --title "Seyir iOS $VERSION" \
+            --notes "İmzasız IPA. Sideloadly ile kendi Apple hesabınla imzalayıp kur." \
+            --prerelease
