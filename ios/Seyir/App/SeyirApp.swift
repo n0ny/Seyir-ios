@@ -6,6 +6,7 @@ struct SeyirApp: App {
     @StateObject private var settings = AppSettings()
     @StateObject private var store = AppStore()
     @StateObject private var lock = LockManager()
+    @StateObject private var pro = ProStore()
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
@@ -21,6 +22,7 @@ struct SeyirApp: App {
                 .environmentObject(settings)
                 .environmentObject(store)
                 .environmentObject(lock)
+                .environmentObject(pro)
         }
         .onChange(of: scenePhase) { phase in
             // Uygulama arka plana geçince kilit her durumda kapanır
@@ -55,6 +57,7 @@ struct RootView: View {
 @MainActor
 struct MainTabs: View {
     @EnvironmentObject private var settings: AppSettings
+    @EnvironmentObject private var pro: ProStore
     @Environment(\.theme) private var theme
 
     var body: some View {
@@ -62,12 +65,16 @@ struct MainTabs: View {
             LiveView()
                 .tabItem { Label(loc("Canlı", "Live"), systemImage: "dot.radiowaves.left.and.right") }
                 .tag(0)
-            LibraryView(kind: .vod)
-                .tabItem { Label(loc("Filmler", "Movies"), systemImage: "film") }
-                .tag(1)
-            LibraryView(kind: .ser)
-                .tabItem { Label(loc("Diziler", "Series"), systemImage: "play.rectangle.on.rectangle") }
-                .tag(2)
+            Group {
+                if pro.isPro { LibraryView(kind: .vod) } else { ProTeaserView(kind: .vod) }
+            }
+            .tabItem { Label(loc("Filmler", "Movies"), systemImage: "film") }
+            .tag(1)
+            Group {
+                if pro.isPro { LibraryView(kind: .ser) } else { ProTeaserView(kind: .ser) }
+            }
+            .tabItem { Label(loc("Diziler", "Series"), systemImage: "play.rectangle.on.rectangle") }
+            .tag(2)
             SettingsView()
                 .tabItem { Label(loc("Ayarlar", "Settings"), systemImage: "gearshape") }
                 .tag(3)

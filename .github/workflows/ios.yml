@@ -1,5 +1,7 @@
 name: iOS
 
+# Bu iş akışı Sideloadly test sürümünü üretir (SIDELOAD: Ayarlar'da "Test: Pro açık" anahtarı).
+# App Store sürümü ayrı iş akışıyla, SIDELOAD olmadan derlenecek.
 # Sadece ios/ klasörü (ya da bu dosya) değişince çalışır; Android derlemesini etkilemez.
 # macOS dakikası 10 kat sayılır: değişiklikleri toplu gönder. Commit mesajında [skip ci] derlemeyi atlar.
 on:
@@ -51,6 +53,7 @@ jobs:
             -derivedDataPath build \
             MARKETING_VERSION="$VERSION" \
             CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            SWIFT_ACTIVE_COMPILATION_CONDITIONS="SIDELOAD" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             build 2>&1 | tee build.log | tail -n 120
 

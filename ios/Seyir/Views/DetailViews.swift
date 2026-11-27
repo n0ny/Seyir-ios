@@ -159,6 +159,7 @@ struct MovieDetailView: View {
 
     @EnvironmentObject private var store: AppStore
     @EnvironmentObject private var lock: LockManager
+    @EnvironmentObject private var pro: ProStore
     @Environment(\.theme) private var theme
 
     @State private var details: MediaDetails?
@@ -194,6 +195,7 @@ struct MovieDetailView: View {
             PlayerScreen(request: req)
                 .environmentObject(store)
                 .environmentObject(lock)
+                .environmentObject(pro)
                 .environment(\.theme, theme)
         }
         .pinSheet($pinRequest, lock: lock, theme: theme)
@@ -260,6 +262,7 @@ struct SeriesDetailView: View {
 
     @EnvironmentObject private var store: AppStore
     @EnvironmentObject private var lock: LockManager
+    @EnvironmentObject private var pro: ProStore
     @Environment(\.theme) private var theme
 
     @State private var details: MediaDetails?
@@ -312,6 +315,7 @@ struct SeriesDetailView: View {
             PlayerScreen(request: req)
                 .environmentObject(store)
                 .environmentObject(lock)
+                .environmentObject(pro)
                 .environment(\.theme, theme)
         }
         .pinSheet($pinRequest, lock: lock, theme: theme)

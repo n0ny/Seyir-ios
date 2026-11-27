@@ -21,6 +21,7 @@ struct VLCVideoSurface: UIViewRepresentable {
 struct PlayerScreen: View {
     @EnvironmentObject private var store: AppStore
     @EnvironmentObject private var lock: LockManager
+    @EnvironmentObject private var pro: ProStore
     @Environment(\.dismiss) private var dismiss
     @Environment(\.theme) private var theme
 
@@ -29,6 +30,7 @@ struct PlayerScreen: View {
     @State private var hideWork: DispatchWorkItem?
     @State private var showTracks = false
     @State private var pinRequest: PinRequest?
+    @State private var showPaywall = false
     @State private var scrubbing = false
     @State private var scrubValue: Double = 0
 
@@ -106,6 +108,7 @@ struct PlayerScreen: View {
             saveProgress()
         }
         .pinSheet($pinRequest, lock: lock, theme: theme)
+        .paywall($showPaywall, pro: pro, theme: theme)
         .sheet(isPresented: $showTracks, onDismiss: { scheduleHide() }) {
             TracksSheet(model: model)
                 .environment(\.theme, theme)
@@ -237,7 +240,9 @@ struct PlayerScreen: View {
                         .lineLimit(1)
                 }
                 Spacer()
-                lockButton
+                if pro.isPro || currentLockKey.map({ store.hasOwnLock($0) }) == true {
+                    lockButton
+                }
                 boostButton
                 tracksButton
             }
@@ -345,8 +350,13 @@ struct PlayerScreen: View {
 
     private var boostButton: some View {
         Button {
-            model.cycleBoost()
-            scheduleHide()
+            if pro.isPro {
+                model.cycleBoost()
+                scheduleHide()
+            } else {
+                hideWork?.cancel()
+                showPaywall = true
+            }
         } label: {
             HStack(spacing: 4) {
                 Image(systemName: model.boost == 0 ? "speaker.wave.2" : "speaker.wave.3.fill")

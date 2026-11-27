@@ -29,6 +29,9 @@ final class AppStore: ObservableObject {
 
     var active: Playlist? { playlists.first { $0.id == activeId } }
 
+    /// Demo dışındaki listeler (ücretsiz sürümde 1 liste)
+    var userListCount: Int { playlists.filter { $0.server != AppStore.demoURL }.count }
+
     init() {
         playlists = Disk.load([Playlist].self, from: "playlists.json") ?? []
         activeId = UserDefaults.standard.string(forKey: "active_playlist")

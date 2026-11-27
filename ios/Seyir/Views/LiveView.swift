@@ -16,6 +16,7 @@ struct LiveView: View {
     @EnvironmentObject private var store: AppStore
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var lock: LockManager
+    @EnvironmentObject private var pro: ProStore
     @Environment(\.theme) private var theme
 
     @State private var filter: ChannelFilter = .all
@@ -23,6 +24,7 @@ struct LiveView: View {
     @State private var playing: PlayRequest?
     @State private var showAdd = false
     @State private var pinRequest: PinRequest?
+    @State private var showPaywall = false
 
     var body: some View {
         let list = visibleChannels
@@ -33,6 +35,7 @@ struct LiveView: View {
                     GroupChips(filter: filter,
                                groups: lock.hideLocked ? store.groups.filter { !store.isGroupLocked(.live, $0) } : store.groups,
                                lockedGroups: Set(store.groups.filter { store.isGroupLocked(.live, $0) }),
+                               showLocked: pro.isPro || !store.locks.isEmpty,
                                onSelect: select)
                     LockOpenBadge()
                     if let banner = expiryBanner {
@@ -72,6 +75,7 @@ struct LiveView: View {
             PlayerScreen(request: req)
                 .environmentObject(store)
                 .environmentObject(lock)
+                .environmentObject(pro)
                 .environment(\.theme, theme)
         }
         .sheet(isPresented: $showAdd) {
@@ -84,6 +88,7 @@ struct LiveView: View {
             query = ""
         }
         .pinSheet($pinRequest, lock: lock, theme: theme)
+        .paywall($showPaywall, pro: pro, theme: theme)
         .onAppear { resumeLastChannel() }
         .onChange(of: store.channels.count) { _ in resumeLastChannel() }
         .onChange(of: lock.sessionUnlocked) { _ in leaveLockedIfNeeded() }
@@ -141,6 +146,8 @@ struct LiveView: View {
                     store.setLock(key, false)
                 }
             }
+        } else if !pro.isPro {
+            showPaywall = true
         } else if !lock.hasPin {
             pinRequest = PinRequest(title: "") { store.setLock(key, true) }
         } else {
@@ -301,7 +308,7 @@ struct LiveView: View {
                 }
             }
             Button {
-                showAdd = true
+                if !pro.isPro && store.userListCount >= 1 { showPaywall = true } else { showAdd = true }
             } label: {
                 Label(loc("Liste ekle", "Add list"), systemImage: "plus")
             }
@@ -350,6 +357,7 @@ struct GroupChips: View {
     let filter: ChannelFilter
     let groups: [String]
     let lockedGroups: Set<String>
+    var showLocked: Bool = true
     let onSelect: (ChannelFilter) -> Void
     @Environment(\.theme) private var theme
 
@@ -360,7 +368,9 @@ struct GroupChips: View {
                     chip(.all, loc("Tümü", "All"), icon: "square.grid.2x2")
                     chip(.favorites, loc("Favoriler", "Favorites"), icon: "star.fill")
                     chip(.recents, loc("Son izlenenler", "Recently watched"), icon: "clock.arrow.circlepath")
-                    chip(.locked, loc("Kilitli", "Locked"), icon: "lock.fill")
+                    if showLocked {
+                        chip(.locked, loc("Kilitli", "Locked"), icon: "lock.fill")
+                    }
                     ForEach(groups, id: \.self) { g in
                         chip(.group(g), Channel.groupTitle(g), icon: lockedGroups.contains(g) ? "lock.fill" : nil)
                     }

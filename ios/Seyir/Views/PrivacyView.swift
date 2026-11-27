@@ -48,6 +48,8 @@ struct PrivacyView: View {
                     ])
 
                     card(loc("Diğer", "Other"), bullets: [
+                        loc("Seyir Pro satın alımları Apple üzerinden yapılır; ödeme bilgilerin bize ulaşmaz.",
+                            "Seyir Pro purchases are handled by Apple; your payment details never reach us."),
                         loc("Uygulama çocuklara yönelik değildir.", "The app is not directed at children."),
                         loc("Sorular ve istekler için: mail@barisguresci.com.tr", "Questions and requests: mail@barisguresci.com.tr"),
                     ])

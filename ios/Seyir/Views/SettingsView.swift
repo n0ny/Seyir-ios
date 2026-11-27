@@ -5,9 +5,11 @@ struct SettingsView: View {
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var store: AppStore
     @EnvironmentObject private var lock: LockManager
+    @EnvironmentObject private var pro: ProStore
     @Environment(\.theme) private var theme
 
     @State private var showAdd = false
+    @State private var showPaywall = false
     @State private var toDelete: Playlist?
     @State private var renaming: Playlist?
     @State private var newName = ""
@@ -20,6 +22,7 @@ struct SettingsView: View {
             ZStack {
                 theme.background.ignoresSafeArea()
                 List {
+                    proSection
                     listsSection
                     themeSection
                     lockSection
@@ -38,6 +41,7 @@ struct SettingsView: View {
             .themedBars(theme)
         }
         .pinSheet($pinRequest, lock: lock, theme: theme)
+        .paywall($showPaywall, pro: pro, theme: theme)
         .pinSheet($newPinRequest, lock: lock, theme: theme, forceNew: true)
         .sheet(isPresented: $showPrivacy) {
             PrivacyView()
@@ -114,7 +118,7 @@ struct SettingsView: View {
                 .listRowBackground(theme.surface)
             }
             Button {
-                showAdd = true
+                if !pro.isPro && store.userListCount >= 1 { showPaywall = true } else { showAdd = true }
             } label: {
                 Label(loc("Liste ekle", "Add list"), systemImage: "plus.circle.fill")
                     .foregroundStyle(theme.accent)
@@ -181,9 +185,97 @@ struct SettingsView: View {
         }
     }
 
+    // MARK: - Seyir Pro
+
+    private var proSection: some View {
+        Section {
+            Button {
+                showPaywall = true
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: pro.isPro ? "checkmark.seal.fill" : "sparkles")
+                        .font(.title3)
+                        .foregroundStyle(theme.accentGradient)
+                        .frame(width: 30)
+                    VStack(alignment: .leading, spacing: 2) {
+                        (Text("Seyir ").foregroundColor(theme.text) + Text("Pro").foregroundColor(theme.accent))
+                            .font(.headline)
+                        Text(proSubtitle)
+                            .font(.caption)
+                            .foregroundStyle(theme.textDim)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(theme.textDim)
+                }
+            }
+            .listRowBackground(theme.surface)
+
+            testProToggle
+        }
+    }
+
+    #if SIDELOAD
+    /// Yalnız GitHub test sürümünde: Pro'yu açıp kapatarak dene.
+    private var testProToggle: some View {
+        Toggle(isOn: $pro.testPro) {
+            Label(loc("Test: Pro açık (yalnız test sürümü)", "Test: Pro on (test build only)"), systemImage: "hammer")
+                .foregroundStyle(theme.text)
+        }
+        .tint(theme.accent)
+        .listRowBackground(theme.surface)
+    }
+    #else
+    private var testProToggle: some View { EmptyView() }
+    #endif
+
+    private var proSubtitle: String {
+        if pro.storePro {
+            if pro.activePlan == "lifetime" { return loc("Sınırsız · etkin", "Lifetime · active") }
+            if let exp = pro.expires {
+                let f = DateFormatter()
+                f.locale = Locale(identifier: Lang.current == "en" ? "en_US" : "tr_TR")
+                f.dateStyle = .medium
+                return loc("Yıllık · \(f.string(from: exp)) tarihinde yenilenir", "Yearly · renews \(f.string(from: exp))")
+            }
+            return loc("Yıllık · etkin", "Yearly · active")
+        }
+        if pro.isPro { return loc("Test sürümünde açık", "On in the test build") }
+        return loc("Filmler, diziler, kilit ve daha fazlası", "Movies, series, lock and more")
+    }
+
     // MARK: - Kilit
 
+    @ViewBuilder
     private var lockSection: some View {
+        if !pro.isPro && store.locks.isEmpty {
+            Section {
+                Button {
+                    showPaywall = true
+                } label: {
+                    HStack {
+                        Label(loc("Kilit ve Kilitli bölümü", "Lock and Locked section"), systemImage: "lock.fill")
+                            .foregroundStyle(theme.text)
+                        Spacer()
+                        Text("PRO")
+                            .font(.caption2.weight(.heavy))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(theme.accentGradient, in: Capsule())
+                    }
+                }
+                .listRowBackground(theme.surface)
+            } header: {
+                header(loc("Kilit", "Lock"))
+            }
+        } else {
+            fullLockSection
+        }
+    }
+
+    private var fullLockSection: some View {
         Section {
             Button {
                 if lock.hasPin {
@@ -346,7 +438,7 @@ struct AboutCard: View {
                 VStack(alignment: .leading, spacing: 3) {
                     (Text("Seyir ").foregroundColor(theme.text) + Text("IPTV").foregroundColor(theme.accent))
                         .font(.title2.weight(.heavy))
-                    Text(loc("iPhone için ücretsiz IPTV oynatıcı", "Free IPTV player for iPhone"))
+                    Text(loc("iPhone için IPTV oynatıcı", "IPTV player for iPhone"))
                         .font(.subheadline)
                         .foregroundStyle(theme.text.opacity(0.85))
                     Text(loc("Sürüm \(version)", "Version \(version)"))
@@ -356,8 +448,8 @@ struct AboutCard: View {
             }
 
             HStack(spacing: 6) {
-                ForEach([loc("Reklamsız", "No ads"), loc("Ücretsiz", "Free"),
-                         loc("Abonelik yok", "No subscription"), loc("Verilerin sende", "Your data, your device")], id: \.self) { t in
+                ForEach([loc("Reklamsız", "No ads"), loc("Canlı ücretsiz", "Live is free"),
+                         loc("Hesap gerekmez", "No account"), loc("Verilerin sende", "Your data, your device")], id: \.self) { t in
                     Text(t)
                         .font(.caption.weight(.semibold))
                         .lineLimit(1)
@@ -376,10 +468,10 @@ struct AboutCard: View {
                                         "Your list address, username and password are stored only on this device. They are never sent to any server."))
                 bullet("info.circle.fill", loc("Seyir IPTV hiçbir kanal, film ya da dizi sunmaz. Yalnızca senin servis sağlayıcından aldığın listeyi oynatır.",
                                                "Seyir IPTV does not provide any channels, movies or series. It only plays the list you get from your own provider."))
-                bullet("heart.fill", loc("Hiçbir kazanç amacı olmadan, iyi bir izleme deneyimi için hazırlandı.",
-                                         "Made without any profit motive, for a good viewing experience."))
-                bullet("film.fill", loc("Film ve dizi bilgileri ile görselleri TMDB'den alınır. Bu ürün TMDB API'sini kullanır ancak TMDB tarafından onaylanmamış ya da sertifikalandırılmamıştır.",
-                                        "Movie and series details and images come from TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB."))
+                bullet("sparkles", loc("Canlı kanallar ücretsizdir. Filmler, diziler, kilit ve daha fazlası Seyir Pro ile açılır.",
+                                       "Live channels are free. Movies, series, lock and more come with Seyir Pro."))
+                bullet("film.fill", loc("Film ve dizi bilgileri ile afişler servis sağlayıcından gelir.",
+                                        "Movie and series details and posters come from your provider."))
             }
 
             Divider().overlay(theme.textDim.opacity(0.3))
