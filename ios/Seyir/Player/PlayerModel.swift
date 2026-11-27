@@ -39,6 +39,12 @@ final class PlayerModel: ObservableObject {
     /// Film/bölüm: saniye
     @Published private(set) var position: Double = 0
     @Published private(set) var duration: Double = 0
+    /// Uyku zamanlayıcısı: kalan saniye (kapalıysa nil)
+    @Published private(set) var sleepRemaining: Int?
+    /// "Bu bölüm / film bitince" seçili mi
+    @Published private(set) var sleepAtEnd = false
+    /// Süre doldu: ekran oynatıcıyı kapatır
+    @Published private(set) var sleepFired = false
 
     private var timer: Timer?
     private var startedAt = Date()
@@ -47,6 +53,7 @@ final class PlayerModel: ObservableObject {
     private var ticks = 0
     private var boostApplied = false
     private var pendingStart: Double
+    private var sleepEnd: Date?
 
     init(request: PlayRequest) {
         self.list = request.list
@@ -148,6 +155,41 @@ final class PlayerModel: ObservableObject {
         currentSubtitle = id
     }
 
+    // MARK: - Uyku zamanlayıcısı
+
+    func setSleep(minutes: Int?) {
+        sleepAtEnd = false
+        if let m = minutes, m > 0 {
+            sleepEnd = Date().addingTimeInterval(Double(m) * 60)
+            sleepRemaining = m * 60
+        } else {
+            sleepEnd = nil
+            sleepRemaining = nil
+        }
+    }
+
+    func setSleepAtEnd() {
+        sleepEnd = nil
+        sleepRemaining = nil
+        sleepAtEnd = true
+    }
+
+    func addSleep(minutes: Int) {
+        guard let end = sleepEnd else { return }
+        sleepEnd = end.addingTimeInterval(Double(minutes) * 60)
+        sleepRemaining = Int(ceil(sleepEnd!.timeIntervalSinceNow))
+    }
+
+    var sleepActive: Bool { sleepEnd != nil || sleepAtEnd }
+
+    private func fireSleep() {
+        sleepEnd = nil
+        sleepRemaining = nil
+        sleepAtEnd = false
+        player.stop()
+        sleepFired = true
+    }
+
     func cycleBoost() {
         boost = (boost + 1) % 4
         UserDefaults.standard.set(boost, forKey: "boost")
@@ -199,6 +241,15 @@ final class PlayerModel: ObservableObject {
 
     private func tick() {
         ticks += 1
+        if let end = sleepEnd {
+            let left = Int(ceil(end.timeIntervalSinceNow))
+            if left <= 0 {
+                fireSleep()
+                return
+            }
+            if left != sleepRemaining { sleepRemaining = left }
+        }
+        if sleepFired { return }
         if player.isPlaying {
             everPlayed = true
             reconnects = 0
@@ -226,7 +277,9 @@ final class PlayerModel: ObservableObject {
                 // Film/bölüm bitti
                 buffering = false
                 if duration > 0 { position = duration }
-                if hasNext {
+                if sleepAtEnd {
+                    fireSleep()
+                } else if hasNext {
                     next()
                 } else {
                     finished = true

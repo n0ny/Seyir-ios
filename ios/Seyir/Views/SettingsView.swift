@@ -91,7 +91,7 @@ struct SettingsView: View {
                             Text(subtitle(for: p))
                                 .font(.caption)
                                 .foregroundStyle(theme.textDim)
-                                .lineLimit(1)
+                                .lineLimit(2)
                         }
                         Spacer()
                         if p.id == store.activeId {
@@ -137,7 +137,13 @@ struct SettingsView: View {
     private func subtitle(for p: Playlist) -> String {
         var parts: [String] = [p.kind == .xtream ? "Xtream Codes" : "M3U"]
         if p.id == store.activeId {
-            parts.append(loc("\(store.channels.count) kanal", "\(store.channels.count) channels"))
+            parts.append(loc("\(formatCount(store.channels.count)) kanal", "\(formatCount(store.channels.count)) channels"))
+            if !store.movies.isEmpty {
+                parts.append(loc("\(formatCount(store.movies.count)) film", "\(formatCount(store.movies.count)) movies"))
+            }
+            if !store.series.isEmpty {
+                parts.append(loc("\(formatCount(store.series.count)) dizi", "\(formatCount(store.series.count)) series"))
+            }
             if let exp = store.account?.expiry {
                 let f = DateFormatter()
                 f.locale = Locale(identifier: Lang.current == "en" ? "en_US" : "tr_TR")

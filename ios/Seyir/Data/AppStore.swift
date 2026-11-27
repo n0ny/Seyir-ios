@@ -25,6 +25,10 @@ final class AppStore: ObservableObject {
     @Published private(set) var locks: Set<String> = []
 
     private(set) var byKey: [String: Channel] = [:]
+    /// Grup başına adet (çiplerde gösterilir)
+    private(set) var groupCounts: [String: Int] = [:]
+    private(set) var movieGroupCounts: [String: Int] = [:]
+    private(set) var seriesGroupCounts: [String: Int] = [:]
     private var loadTask: Task<Void, Never>?
 
     var active: Playlist? { playlists.first { $0.id == activeId } }
@@ -254,6 +258,15 @@ final class AppStore: ObservableObject {
         map.reserveCapacity(lib.channels.count)
         for ch in lib.channels where map[ch.key] == nil { map[ch.key] = ch }
         byKey = map
+        groupCounts = AppStore.counts(lib.channels.map(\.group))
+        movieGroupCounts = AppStore.counts(lib.movies.map(\.group))
+        seriesGroupCounts = AppStore.counts(lib.series.map(\.group))
+    }
+
+    private static func counts(_ all: [String]) -> [String: Int] {
+        var d: [String: Int] = [:]
+        for g in all { d[g, default: 0] += 1 }
+        return d
     }
 
     /// İlk görülme sırası; grupsuzlar ("Diğer") en sona.

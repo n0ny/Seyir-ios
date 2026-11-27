@@ -74,11 +74,14 @@ struct LibraryView: View {
     private var chips: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                chip(.all, loc("Tümü", "All"), icon: "square.grid.2x2")
-                chip(.continueWatching, loc("İzlemeye devam", "Continue watching"), icon: "play.circle")
-                chip(.locked, loc("Kilitli", "Locked"), icon: "lock.fill")
+                chip(.all, loc("Tümü", "All"), icon: "square.grid.2x2",
+                     count: isMovies ? store.movies.count : store.series.count)
+                chip(.continueWatching, loc("İzlemeye devam", "Continue watching"), icon: "play.circle",
+                     count: isMovies ? store.continueMovies.count : store.continueSeries.count)
+                chip(.locked, loc("Kilitli", "Locked"), icon: "lock.fill", count: nil)
                 ForEach(visibleGroups, id: \.self) { g in
-                    chip(.group(g), Channel.groupTitle(g), icon: store.isGroupLocked(kind, g) ? "lock.fill" : nil)
+                    chip(.group(g), Channel.groupTitle(g), icon: store.isGroupLocked(kind, g) ? "lock.fill" : nil,
+                         count: (isMovies ? store.movieGroupCounts : store.seriesGroupCounts)[g])
                 }
             }
             .padding(.leading, 16)
@@ -103,7 +106,7 @@ struct LibraryView: View {
         lock.hideLocked ? groups.filter { !store.isGroupLocked(kind, $0) } : groups
     }
 
-    private func chip(_ f: LibraryFilter, _ title: String, icon: String?) -> some View {
+    private func chip(_ f: LibraryFilter, _ title: String, icon: String?, count: Int?) -> some View {
         let selected = filter == f
         return Button {
             select(f)
@@ -113,6 +116,11 @@ struct LibraryView: View {
                 Text(title)
                     .font(.subheadline.weight(selected ? .semibold : .regular))
                     .lineLimit(1)
+                if let n = count, n > 0 {
+                    Text(formatCount(n))
+                        .font(.caption.weight(.semibold).monospacedDigit())
+                        .opacity(0.7)
+                }
             }
             .foregroundStyle(selected ? Color.white : theme.text)
             .padding(.horizontal, 14)

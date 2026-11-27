@@ -36,6 +36,7 @@ struct LiveView: View {
                                groups: lock.hideLocked ? store.groups.filter { !store.isGroupLocked(.live, $0) } : store.groups,
                                lockedGroups: Set(store.groups.filter { store.isGroupLocked(.live, $0) }),
                                showLocked: pro.isPro || !store.locks.isEmpty,
+                               counts: chipCounts,
                                onSelect: select)
                     LockOpenBadge()
                     if let banner = expiryBanner {
@@ -93,6 +94,17 @@ struct LiveView: View {
         .onChange(of: store.channels.count) { _ in resumeLastChannel() }
         .onChange(of: lock.sessionUnlocked) { _ in leaveLockedIfNeeded() }
         .onChange(of: lock.unlockedUntil) { _ in leaveLockedIfNeeded() }
+    }
+
+    /// Çiplerdeki adetler
+    private var chipCounts: [ChannelFilter: Int] {
+        var d: [ChannelFilter: Int] = [
+            .all: store.channels.count,
+            .favorites: store.favorites.count,
+            .recents: store.recentChannels.count,
+        ]
+        for (g, n) in store.groupCounts { d[.group(g)] = n }
+        return d
     }
 
     // MARK: - Kilit
@@ -358,6 +370,7 @@ struct GroupChips: View {
     let groups: [String]
     let lockedGroups: Set<String>
     var showLocked: Bool = true
+    var counts: [ChannelFilter: Int] = [:]
     let onSelect: (ChannelFilter) -> Void
     @Environment(\.theme) private var theme
 
@@ -408,6 +421,11 @@ struct GroupChips: View {
                 Text(title)
                     .font(.subheadline.weight(selected ? .semibold : .regular))
                     .lineLimit(1)
+                if let n = counts[f], n > 0 {
+                    Text(formatCount(n))
+                        .font(.caption.weight(.semibold).monospacedDigit())
+                        .opacity(0.7)
+                }
             }
             .foregroundStyle(selected ? Color.white : theme.text)
             .padding(.horizontal, 14)
