@@ -6,6 +6,10 @@ import StoreKit
 /// Ücretsiz: canlı kanallar (tek liste + demo), favoriler, arama. Pro: filmler ve diziler, kilit, birden fazla liste, ses güçlendirici.
 @MainActor
 final class ProStore: ObservableObject {
+    /// Pro şimdilik KAPALI (28 Kasım 2026, Barış'ın kararı): her şey ücretsiz, satın alma ekranı gösterilmez.
+    /// Açmak için true yap; App Store Connect'te ürünler ve Ücretli Uygulamalar sözleşmesi hazır olmalı.
+    static let enabled = false
+
     static let yearlyID = "com.seyir.iptv.pro.yearly"
     static let lifetimeID = "com.seyir.iptv.pro.lifetime"
 
@@ -32,6 +36,7 @@ final class ProStore: ObservableObject {
         #if SIDELOAD
         testPro = (UserDefaults.standard.object(forKey: "test_pro") as? Bool) ?? true
         #endif
+        guard ProStore.enabled else { return }
         updatesTask = Task { [weak self] in
             for await result in Transaction.updates {
                 if case .verified(let t) = result { await t.finish() }
@@ -45,6 +50,7 @@ final class ProStore: ObservableObject {
     }
 
     var isPro: Bool {
+        if !ProStore.enabled { return true }
         #if SIDELOAD
         return storePro || testPro
         #else
