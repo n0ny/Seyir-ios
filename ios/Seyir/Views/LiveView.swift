@@ -4,13 +4,8 @@ enum ChannelFilter: Hashable {
     case all
     case favorites
     case recents
+    case locked
     case group(String)
-}
-
-struct PlayRequest: Identifiable {
-    let id = UUID()
-    let list: [Channel]
-    let index: Int
 }
 
 @MainActor
@@ -20,12 +15,14 @@ struct LiveView: View {
 
     @EnvironmentObject private var store: AppStore
     @EnvironmentObject private var settings: AppSettings
+    @EnvironmentObject private var lock: LockManager
     @Environment(\.theme) private var theme
 
     @State private var filter: ChannelFilter = .all
     @State private var query = ""
     @State private var playing: PlayRequest?
     @State private var showAdd = false
+    @State private var pinRequest: PinRequest?
 
     var body: some View {
         let list = visibleChannels
@@ -33,7 +30,11 @@ struct LiveView: View {
             ZStack {
                 theme.background.ignoresSafeArea()
                 VStack(spacing: 0) {
-                    GroupChips(filter: $filter, groups: store.groups)
+                    GroupChips(filter: filter,
+                               groups: lock.hideLocked ? store.groups.filter { !store.isGroupLocked(.live, $0) } : store.groups,
+                               lockedGroups: Set(store.groups.filter { store.isGroupLocked(.live, $0) }),
+                               onSelect: select)
+                    LockOpenBadge()
                     if let banner = expiryBanner {
                         banner
                     }
@@ -81,8 +82,69 @@ struct LiveView: View {
             filter = .all
             query = ""
         }
+        .pinSheet($pinRequest, lock: lock, theme: theme)
         .onAppear { resumeLastChannel() }
         .onChange(of: store.channels.count) { _ in resumeLastChannel() }
+        .onChange(of: lock.sessionUnlocked) { _ in leaveLockedIfNeeded() }
+        .onChange(of: lock.unlockedUntil) { _ in leaveLockedIfNeeded() }
+    }
+
+    // MARK: - Kilit
+
+    private func select(_ f: ChannelFilter) {
+        let needsPin: Bool
+        switch f {
+        case .locked: needsPin = true
+        case .group(let g): needsPin = store.isGroupLocked(.live, g)
+        default: needsPin = false
+        }
+        if needsPin && !lock.isUnlocked {
+            pinRequest = PinRequest(title: loc("Kilitli içerik", "Locked content")) { filter = f }
+        } else {
+            filter = f
+        }
+    }
+
+    /// 15 dk dolunca ya da kilitlenince kilitli bölümden çık.
+    private func leaveLockedIfNeeded() {
+        guard !lock.isUnlocked, lock.ask != .every else { return }
+        switch filter {
+        case .locked: filter = .all
+        case .group(let g) where store.isGroupLocked(.live, g): filter = .all
+        default: break
+        }
+    }
+
+    /// Kilitli kanal: şifre sorulur. Kanal değiştirirken kilitli kanallar atlanır.
+    private func play(_ list: [Channel], _ ch: Channel) {
+        let locked = store.isLocked(ch)
+        let start = {
+            let playable = list.filter { $0.id == ch.id || !store.isLocked($0) }
+            let idx = playable.firstIndex(where: { $0.id == ch.id }) ?? 0
+            playing = PlayRequest(list: playable, index: idx)
+        }
+        if locked && !lock.isUnlocked {
+            pinRequest = PinRequest(title: loc("Kilitli kanal", "Locked channel"), action: start)
+        } else {
+            start()
+        }
+    }
+
+    private func toggleLock(_ ch: Channel) {
+        let key = LockKey.channel(ch)
+        if store.hasOwnLock(key) {
+            if lock.isUnlocked {
+                store.setLock(key, false)
+            } else {
+                pinRequest = PinRequest(title: loc("Kilidi kaldırmak için şifre", "PIN to remove the lock")) {
+                    store.setLock(key, false)
+                }
+            }
+        } else if !lock.hasPin {
+            pinRequest = PinRequest(title: "") { store.setLock(key, true) }
+        } else {
+            store.setLock(key, true)
+        }
     }
 
     /// Uygulama açılınca son izlenen kanalı kaldığın yerden aç.
@@ -91,8 +153,11 @@ struct LiveView: View {
         LiveView.didResume = true
         guard settings.resumeOnLaunch,
               let key = store.recents.first,
-              let idx = store.channels.firstIndex(where: { $0.key == key }) else { return }
-        playing = PlayRequest(list: store.channels, index: idx)
+              let ch = store.channels.first(where: { $0.key == key }),
+              !store.isLocked(ch) else { return }
+        let playable = store.channels.filter { !store.isLocked($0) }
+        guard let idx = playable.firstIndex(where: { $0.id == ch.id }) else { return }
+        playing = PlayRequest(list: playable, index: idx)
     }
 
     // MARK: - Liste
@@ -103,7 +168,16 @@ struct LiveView: View {
         case .all: base = store.channels
         case .favorites: base = store.favoriteChannels
         case .recents: base = store.recentChannels
+        case .locked: base = store.channels.filter { store.isLocked($0) }
         case .group(let g): base = store.channels.filter { $0.group == g }
+        }
+        // "Kilitli içeriği listelerde gizle": kilitliler yalnız Kilitli bölümünde (ve açılmış kilitli grupta)
+        if lock.hideLocked {
+            switch filter {
+            case .locked: break
+            case .group(let g) where store.isGroupLocked(.live, g): break
+            default: base = base.filter { !store.isLocked($0) }
+            }
         }
         let q = query.trimmed.searchKey
         if !q.isEmpty {
@@ -137,18 +211,42 @@ struct LiveView: View {
                           detail: loc("Kanalın yanındaki yıldıza bas.", "Tap the star next to a channel."))
             case (.recents, true):
                 stateView(icon: "clock", title: loc("Henüz bir şey izlemedin", "You haven't watched anything yet"), detail: nil)
+            case (.locked, true):
+                stateView(icon: "lock", title: loc("Kilitli kanal yok", "No locked channels"),
+                          detail: loc("Kanala basılı tutup \"Kilitle\"yi seç.", "Long-press a channel and choose \"Lock\"."))
             default:
                 stateView(icon: "tv", title: loc("Kanal yok", "No channels"), detail: nil)
             }
         } else {
             List {
-                ForEach(Array(list.enumerated()), id: \.element.id) { i, ch in
-                    ChannelRow(channel: ch, isFavorite: store.isFavorite(ch)) {
+                ForEach(list) { ch in
+                    let locked = store.isLocked(ch)
+                    ChannelRow(channel: ch, isFavorite: store.isFavorite(ch), isLocked: locked) {
                         store.toggleFavorite(ch)
                     }
                     .contentShape(Rectangle())
                     .onTapGesture {
-                        playing = PlayRequest(list: list, index: i)
+                        play(list, ch)
+                    }
+                    .contextMenu {
+                        Button {
+                            store.toggleFavorite(ch)
+                        } label: {
+                            if store.isFavorite(ch) {
+                                Label(loc("Favorilerden çıkar", "Remove from favorites"), systemImage: "star.slash")
+                            } else {
+                                Label(loc("Favorilere ekle", "Add to favorites"), systemImage: "star")
+                            }
+                        }
+                        Button {
+                            toggleLock(ch)
+                        } label: {
+                            if store.hasOwnLock(LockKey.channel(ch)) {
+                                Label(loc("Kilidi kaldır", "Remove lock"), systemImage: "lock.open")
+                            } else {
+                                Label(loc("Kilitle", "Lock"), systemImage: "lock")
+                            }
+                        }
                     }
                     .listRowBackground(Color.clear)
                     .listRowSeparatorTint(theme.textDim.opacity(0.15))
@@ -248,8 +346,10 @@ struct LiveView: View {
 // MARK: - Grup çipleri (yatay kaydırmalı, sağ kenarda solma)
 
 struct GroupChips: View {
-    @Binding var filter: ChannelFilter
+    let filter: ChannelFilter
     let groups: [String]
+    let lockedGroups: Set<String>
+    let onSelect: (ChannelFilter) -> Void
     @Environment(\.theme) private var theme
 
     var body: some View {
@@ -259,8 +359,9 @@ struct GroupChips: View {
                     chip(.all, loc("Tümü", "All"), icon: "square.grid.2x2")
                     chip(.favorites, loc("Favoriler", "Favorites"), icon: "star.fill")
                     chip(.recents, loc("Son izlenenler", "Recently watched"), icon: "clock.arrow.circlepath")
+                    chip(.locked, loc("Kilitli", "Locked"), icon: "lock.fill")
                     ForEach(groups, id: \.self) { g in
-                        chip(.group(g), Channel.groupTitle(g), icon: nil)
+                        chip(.group(g), Channel.groupTitle(g), icon: lockedGroups.contains(g) ? "lock.fill" : nil)
                     }
                 }
                 .padding(.leading, 16)
@@ -287,7 +388,7 @@ struct GroupChips: View {
     private func chip(_ f: ChannelFilter, _ title: String, icon: String?) -> some View {
         let selected = filter == f
         return Button {
-            filter = f
+            onSelect(f)
         } label: {
             HStack(spacing: 6) {
                 if let icon {
@@ -319,11 +420,22 @@ struct ChannelRow: View {
     @Environment(\.theme) private var theme
     let channel: Channel
     let isFavorite: Bool
+    var isLocked: Bool = false
     let onFavorite: () -> Void
 
     var body: some View {
         HStack(spacing: 12) {
-            ChannelLogo(channel: channel)
+            ZStack(alignment: .bottomTrailing) {
+                ChannelLogo(channel: channel)
+                if isLocked {
+                    Image(systemName: "lock.fill")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(.white)
+                        .padding(4)
+                        .background(Color.orange, in: Circle())
+                        .offset(x: 4, y: 4)
+                }
+            }
             VStack(alignment: .leading, spacing: 3) {
                 Text(channel.name)
                     .font(.body.weight(.semibold))

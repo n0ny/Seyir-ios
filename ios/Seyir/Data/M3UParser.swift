@@ -106,3 +106,64 @@ enum M3UParser {
         return url
     }
 }
+
+extension M3UParser {
+    private static let videoExtensions: Set<String> = ["mp4", "mkv", "avi", "mov", "m4v", "wmv", "flv", "webm", "mpg", "mpeg"]
+
+    private static let episodeRegex: NSRegularExpression = {
+        // "Dizi Adı S01E02", "Dizi Adı - S1 E2", "Dizi.Adi.S01.E02"
+        try! NSRegularExpression(pattern: "^(.*?)[\\s\\.\\-_|:]*S(\\d{1,2})[\\s\\.\\-_]*E(\\d{1,3})", options: [.caseInsensitive])
+    }()
+
+    /// M3U listesini canlı kanal, film ve dizi olarak ayırır.
+    /// Film: adreste "/movie/" ya da video uzantısı (mp4, mkv…). Dizi: adreste "/series/".
+    static func split(_ all: [Channel]) -> LibraryData {
+        var lib = LibraryData()
+        var seriesIndex: [String: Int] = [:]
+
+        for ch in all {
+            let lower = ch.url.lowercased()
+            let path = (URL(string: ch.url)?.path ?? lower).lowercased()
+            let ext = (path as NSString).pathExtension
+
+            if lower.contains("/series/") {
+                let parsed = parseEpisode(ch.name)
+                let key = parsed.title.searchKey
+                let idx: Int
+                if let i = seriesIndex[key] {
+                    idx = i
+                } else {
+                    idx = lib.series.count
+                    seriesIndex[key] = idx
+                    lib.series.append(SeriesItem(id: "sm\(idx)", name: parsed.title, group: ch.group, poster: ch.logo,
+                                                 seriesId: nil, rating: nil, plot: nil, year: nil, episodes: []))
+                }
+                var eps = lib.series[idx].episodes ?? []
+                let number = parsed.episode ?? (eps.count + 1)
+                eps.append(Episode(id: ch.url, season: parsed.season ?? 1, number: number,
+                                   title: ch.name, url: ch.url, plot: nil, image: ch.logo, durationSecs: nil))
+                lib.series[idx].episodes = eps
+            } else if lower.contains("/movie/") || videoExtensions.contains(ext) {
+                lib.movies.append(VodItem(id: "vm\(lib.movies.count)", key: ch.url, name: ch.name, group: ch.group,
+                                          poster: ch.logo, url: ch.url, streamId: nil, rating: nil, added: nil))
+            } else {
+                lib.channels.append(ch)
+            }
+        }
+        for i in lib.series.indices {
+            lib.series[i].episodes?.sort { ($0.season, $0.number) < ($1.season, $1.number) }
+        }
+        return lib
+    }
+
+    private static func parseEpisode(_ name: String) -> (title: String, season: Int?, episode: Int?) {
+        let ns = name as NSString
+        guard let m = episodeRegex.firstMatch(in: name, options: [], range: NSRange(location: 0, length: ns.length)),
+              m.numberOfRanges >= 4 else {
+            return (name, nil, nil)
+        }
+        var title = ns.substring(with: m.range(at: 1)).trimmed
+        if title.isEmpty { title = name }
+        return (title, Int(ns.substring(with: m.range(at: 2))), Int(ns.substring(with: m.range(at: 3))))
+    }
+}

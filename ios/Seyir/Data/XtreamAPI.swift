@@ -87,11 +87,12 @@ struct XtreamAPI {
         return (normalize(raw), u, p)
     }
 
-    private func apiURL(_ action: String?) -> URL? {
+    private func apiURL(_ action: String?, extra: [URLQueryItem] = []) -> URL? {
         guard var comps = URLComponents(string: server + "/player_api.php") else { return nil }
         var items = [URLQueryItem(name: "username", value: username),
                      URLQueryItem(name: "password", value: password)]
         if let action { items.append(URLQueryItem(name: "action", value: action)) }
+        items.append(contentsOf: extra)
         comps.queryItems = items
         // "+" işaretini de kodla (bazı sunucular boşluk sanıyor)
         comps.percentEncodedQuery = comps.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
@@ -173,6 +174,139 @@ struct XtreamAPI {
         return result
     }
 
+    // MARK: - Filmler ve diziler
+
+    private func categories(_ action: String) async -> (order: [String], names: [String: String]) {
+        let any: Any? = try? await json(action)
+        var order: [String] = []
+        var names: [String: String] = [:]
+        for c in (any as? [[String: Any]]) ?? [] {
+            guard let id = jstr(c["category_id"]) else { continue }
+            order.append(id)
+            names[id] = jstr(c["category_name"])?.trimmed ?? ""
+        }
+        return (order, names)
+    }
+
+    /// Kategori sırasına göre dizer; kategorisi bilinmeyenler sona.
+    private func ordered<T>(_ items: [(cat: String, item: T)], order: [String], names: [String: String]) -> [T] {
+        var buckets: [String: [T]] = [:]
+        var rest: [T] = []
+        for (cat, item) in items {
+            if names[cat] != nil { buckets[cat, default: []].append(item) } else { rest.append(item) }
+        }
+        var out: [T] = []
+        for id in order { out.append(contentsOf: buckets[id] ?? []) }
+        out.append(contentsOf: rest)
+        return out
+    }
+
+    func movies() async throws -> [VodItem] {
+        async let catsTask = categories("get_vod_categories")
+        let streamsAny: Any = try await json("get_vod_streams")
+        let cats = await catsTask
+        guard let streams = streamsAny as? [[String: Any]] else { throw AppError.format }
+        var items: [(cat: String, item: VodItem)] = []
+        items.reserveCapacity(streams.count)
+        for s in streams {
+            guard let sid = jstr(s["stream_id"]) else { continue }
+            let catId = jstr(s["category_id"]) ?? ""
+            let ext = jstr(s["container_extension"])?.trimmed.lowercased()
+            let item = VodItem(
+                id: "v\(sid)",
+                key: "v\(sid)",
+                name: jstr(s["name"])?.trimmed ?? sid,
+                group: cats.names[catId] ?? "",
+                poster: jstr(s["stream_icon"]),
+                url: fileURL(kind: "movie", id: sid, ext: (ext?.isEmpty == false ? ext! : "mp4")),
+                streamId: sid,
+                rating: jstr(s["rating"]).flatMap { Double($0) },
+                added: jstr(s["added"]).flatMap { Double($0) }
+            )
+            items.append((catId, item))
+        }
+        return ordered(items, order: cats.order, names: cats.names)
+    }
+
+    func series() async throws -> [SeriesItem] {
+        async let catsTask = categories("get_series_categories")
+        let listAny: Any = try await json("get_series")
+        let cats = await catsTask
+        guard let list = listAny as? [[String: Any]] else { throw AppError.format }
+        var items: [(cat: String, item: SeriesItem)] = []
+        items.reserveCapacity(list.count)
+        for s in list {
+            guard let sid = jstr(s["series_id"]) else { continue }
+            let catId = jstr(s["category_id"]) ?? ""
+            let year = (jstr(s["releaseDate"]) ?? jstr(s["release_date"]) ?? jstr(s["year"])).map { String($0.prefix(4)) }
+            let item = SeriesItem(
+                id: "s\(sid)",
+                name: jstr(s["name"])?.trimmed ?? sid,
+                group: cats.names[catId] ?? "",
+                poster: jstr(s["cover"]),
+                seriesId: sid,
+                rating: jstr(s["rating"]).flatMap { Double($0) },
+                plot: jstr(s["plot"]),
+                year: year,
+                episodes: nil
+            )
+            items.append((catId, item))
+        }
+        return ordered(items, order: cats.order, names: cats.names)
+    }
+
+    /// Film ayrıntısı (özet, oyuncular, süre, arka plan).
+    func movieInfo(_ streamId: String) async throws -> MediaDetails {
+        guard let url = apiURL("get_vod_info", extra: [URLQueryItem(name: "vod_id", value: streamId)]) else { throw AppError.badAddress }
+        let data = try await Net.data(url)
+        let any = try JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])
+        guard let root = any as? [String: Any] else { throw AppError.format }
+        return MediaDetails(info: root["info"] as? [String: Any] ?? [:])
+    }
+
+    /// Dizi ayrıntısı ve bölümleri.
+    func seriesInfo(_ seriesId: String) async throws -> (details: MediaDetails, episodes: [Episode]) {
+        guard let url = apiURL("get_series_info", extra: [URLQueryItem(name: "series_id", value: seriesId)]) else { throw AppError.badAddress }
+        let data = try await Net.data(url)
+        let any = try JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed])
+        guard let root = any as? [String: Any] else { throw AppError.format }
+        let details = MediaDetails(info: root["info"] as? [String: Any] ?? [:])
+
+        // "episodes" çoğunlukla {"1": [...], "2": [...]}, bazı panellerde düz dizi
+        var raw: [[String: Any]] = []
+        if let dict = root["episodes"] as? [String: Any] {
+            for (_, v) in dict {
+                if let arr = v as? [[String: Any]] { raw.append(contentsOf: arr) }
+            }
+        } else if let arr = root["episodes"] as? [Any] {
+            for v in arr {
+                if let a = v as? [[String: Any]] { raw.append(contentsOf: a) } else if let d = v as? [String: Any] { raw.append(d) }
+            }
+        }
+        var eps: [Episode] = []
+        for e in raw {
+            guard let eid = jstr(e["id"]) else { continue }
+            let info = e["info"] as? [String: Any] ?? [:]
+            let ext = jstr(e["container_extension"])?.trimmed.lowercased()
+            let season = Int(jstr(e["season"]) ?? "") ?? Int(jstr(info["season"]) ?? "") ?? 1
+            let num = Int(jstr(e["episode_num"]) ?? "") ?? 0
+            var title = jstr(e["title"])?.trimmed ?? ""
+            if title.isEmpty { title = loc("Bölüm \(num)", "Episode \(num)") }
+            eps.append(Episode(
+                id: "e\(eid)",
+                season: season,
+                number: num,
+                title: title,
+                url: fileURL(kind: "series", id: eid, ext: (ext?.isEmpty == false ? ext! : "mp4")),
+                plot: jstr(info["plot"]),
+                image: jstr(info["movie_image"]),
+                durationSecs: jstr(info["duration_secs"]).flatMap { Double($0) }
+            ))
+        }
+        eps.sort { ($0.season, $0.number) < ($1.season, $1.number) }
+        return (details, eps)
+    }
+
     private func streamExtension(_ ext: String?) -> String {
         // Canlı yayınlarda varsayılan .ts (VLC sorunsuz açar)
         guard let e = ext?.trimmed.lowercased(), !e.isEmpty else { return "ts" }
@@ -186,8 +320,55 @@ struct XtreamAPI {
     }()
 
     func streamURL(id: String, ext: String = "ts") -> String {
+        fileURL(kind: "live", id: id, ext: ext)
+    }
+
+    /// kind: "live", "movie" ya da "series"
+    func fileURL(kind: String, id: String, ext: String) -> String {
         let u = username.addingPercentEncoding(withAllowedCharacters: XtreamAPI.pathAllowed) ?? username
         let p = password.addingPercentEncoding(withAllowedCharacters: XtreamAPI.pathAllowed) ?? password
-        return "\(server)/live/\(u)/\(p)/\(id).\(ext)"
+        return "\(server)/\(kind)/\(u)/\(p)/\(id).\(ext)"
     }
+}
+
+/// Film/dizi ayrıntısı (Xtream "info" alanından).
+struct MediaDetails {
+    var plot: String?
+    var cast: String?
+    var director: String?
+    var genre: String?
+    var year: String?
+    var durationSecs: Double?
+    var rating: Double?
+    var backdrop: String?
+    var poster: String?
+    var trailer: String?
+
+    init(info: [String: Any]) {
+        func s(_ k: String) -> String? {
+            guard let v = jstr(info[k])?.trimmed, !v.isEmpty else { return nil }
+            return v
+        }
+        plot = s("plot") ?? s("description")
+        cast = s("cast") ?? s("actors")
+        director = s("director")
+        genre = s("genre")
+        year = (s("releasedate") ?? s("releaseDate") ?? s("release_date") ?? s("year")).map { String($0.prefix(4)) }
+        durationSecs = s("duration_secs").flatMap { Double($0) }
+        if durationSecs == nil, let d = s("duration") {
+            // "01:52:30" biçimi
+            let parts = d.split(separator: ":").compactMap { Double($0) }
+            if parts.count == 3 { durationSecs = parts[0] * 3600 + parts[1] * 60 + parts[2] }
+        }
+        rating = s("rating").flatMap { Double($0) }
+        if let arr = info["backdrop_path"] as? [Any], let first = arr.first.flatMap({ jstr($0) }), !first.isEmpty {
+            backdrop = first
+        } else {
+            backdrop = s("backdrop_path")
+        }
+        poster = s("movie_image") ?? s("cover_big") ?? s("cover")
+        trailer = s("youtube_trailer")
+    }
+
+    init() {}
 }

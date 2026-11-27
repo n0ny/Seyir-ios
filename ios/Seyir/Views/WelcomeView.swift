@@ -87,7 +87,7 @@ struct WelcomeView: View {
         let p = Playlist(name: "Demo", kind: .m3u, server: AppStore.demoURL)
         do {
             let r = try await AppStore.fetch(p)
-            store.add(p, channels: r.channels, account: r.account)
+            store.add(p, library: r.library, account: r.account)
         } catch {
             demoError = error.localizedDescription
         }

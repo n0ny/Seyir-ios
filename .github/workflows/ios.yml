@@ -52,7 +52,20 @@ jobs:
             MARKETING_VERSION="$VERSION" \
             CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            build | tail -n 120
+            build 2>&1 | tee build.log | tail -n 120
+
+      - name: Hata kaydı (yalnız başarısızlıkta)
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          # Derleme hatalarını herkese açık "ios-hata" sürümüne yaz (kayıtlar girişsiz okunamıyor)
+          touch ios/build.log
+          { echo "Çalıştırma: ${{ github.run_number }}  Commit: ${{ github.sha }}"; echo;
+            grep -E "error:|warning: .*(MainActor|Sendable)|\*\* BUILD|fatal" ios/build.log | head -n 200;
+            echo; echo "---- son 80 satır ----"; tail -n 80 ios/build.log; } > hata.txt
+          gh release delete ios-hata --yes --cleanup-tag || true
+          gh release create ios-hata hata.txt --title "iOS derleme hatası" --notes "Son başarısız derleme" --prerelease
 
       - name: IPA paketi
         run: |

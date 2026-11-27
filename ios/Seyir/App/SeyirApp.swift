@@ -5,6 +5,8 @@ import AVFoundation
 struct SeyirApp: App {
     @StateObject private var settings = AppSettings()
     @StateObject private var store = AppStore()
+    @StateObject private var lock = LockManager()
+    @Environment(\.scenePhase) private var scenePhase
 
     init() {
         // Sessiz anahtarı açıkken de ses gelsin
@@ -18,6 +20,11 @@ struct SeyirApp: App {
             RootView()
                 .environmentObject(settings)
                 .environmentObject(store)
+                .environmentObject(lock)
+        }
+        .onChange(of: scenePhase) { phase in
+            // Uygulama arka plana geçince kilit her durumda kapanır
+            if phase == .background { lock.lockNow() }
         }
     }
 }
@@ -55,9 +62,15 @@ struct MainTabs: View {
             LiveView()
                 .tabItem { Label(loc("Canlı", "Live"), systemImage: "dot.radiowaves.left.and.right") }
                 .tag(0)
+            LibraryView(kind: .vod)
+                .tabItem { Label(loc("Filmler", "Movies"), systemImage: "film") }
+                .tag(1)
+            LibraryView(kind: .ser)
+                .tabItem { Label(loc("Diziler", "Series"), systemImage: "play.rectangle.on.rectangle") }
+                .tag(2)
             SettingsView()
                 .tabItem { Label(loc("Ayarlar", "Settings"), systemImage: "gearshape") }
-                .tag(1)
+                .tag(3)
         }
     }
 }

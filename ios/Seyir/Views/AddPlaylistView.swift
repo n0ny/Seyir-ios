@@ -174,7 +174,7 @@ struct AddPlaylistView: View {
 
         do {
             let r = try await AppStore.fetch(p)
-            store.add(p, channels: r.channels, account: r.account)
+            store.add(p, library: r.library, account: r.account)
             dismiss()
         } catch {
             self.error = error.localizedDescription

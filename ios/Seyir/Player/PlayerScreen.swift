@@ -27,9 +27,11 @@ struct PlayerScreen: View {
     @State private var showControls = true
     @State private var hideWork: DispatchWorkItem?
     @State private var showTracks = false
+    @State private var scrubbing = false
+    @State private var scrubValue: Double = 0
 
     init(request: PlayRequest) {
-        _model = StateObject(wrappedValue: PlayerModel(list: request.list, index: request.index))
+        _model = StateObject(wrappedValue: PlayerModel(request: request))
     }
 
     var body: some View {
@@ -49,6 +51,10 @@ struct PlayerScreen: View {
                 errorView(err)
             }
 
+            if model.finished && model.errorText == nil {
+                finishedView
+            }
+
             if showControls {
                 controls
                     .transition(.opacity)
@@ -64,7 +70,7 @@ struct PlayerScreen: View {
                 .onEnded { v in
                     let w = v.translation.width
                     let h = v.translation.height
-                    if abs(w) > abs(h) * 1.5 && abs(w) > 80 {
+                    if model.isLive && abs(w) > abs(h) * 1.5 && abs(w) > 80 {
                         // Sola kaydır: sonraki kanal, sağa: önceki
                         if w < 0 { model.next() } else { model.previous() }
                         flashControls()
@@ -78,16 +84,24 @@ struct PlayerScreen: View {
         .onAppear {
             UIApplication.shared.isIdleTimerDisabled = true
             model.start()
-            if let ch = model.current { store.markWatched(ch) }
+            if model.isLive, let ch = model.current { store.markWatched(ch) }
             scheduleHide()
         }
         .onDisappear {
             UIApplication.shared.isIdleTimerDisabled = false
             hideWork?.cancel()
+            saveProgress()
             model.stop()
         }
         .onChange(of: model.index) { _ in
-            if let ch = model.current { store.markWatched(ch) }
+            if model.isLive {
+                if let ch = model.current { store.markWatched(ch) }
+            } else {
+                saveProgress()
+            }
+        }
+        .onChange(of: Int(model.position) / 5) { _ in
+            saveProgress()
         }
         .sheet(isPresented: $showTracks, onDismiss: { scheduleHide() }) {
             TracksSheet(model: model)
@@ -139,12 +153,27 @@ struct PlayerScreen: View {
                         .lineLimit(1)
                 }
                 Spacer()
-                let fav = store.isFavorite(ch)
-                roundButton(fav ? "star.fill" : "star",
-                            tint: fav ? .yellow : .white,
-                            label: fav ? loc("Favorilerden çıkar", "Remove from favorites") : loc("Favorilere ekle", "Add to favorites")) {
-                    store.toggleFavorite(ch)
-                    scheduleHide()
+                if model.isLive {
+                    let fav = store.isFavorite(ch)
+                    roundButton(fav ? "star.fill" : "star",
+                                tint: fav ? .yellow : .white,
+                                label: fav ? loc("Favorilerden çıkar", "Remove from favorites") : loc("Favorilere ekle", "Add to favorites")) {
+                        store.toggleFavorite(ch)
+                        scheduleHide()
+                    }
+                } else if model.hasNext {
+                    Button {
+                        model.next()
+                        scheduleHide()
+                    } label: {
+                        Label(loc("Sonraki bölüm", "Next episode"), systemImage: "forward.end.fill")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
+                            .background(Color.white.opacity(0.15), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
                 }
             } else {
                 Spacer()
@@ -154,9 +183,16 @@ struct PlayerScreen: View {
 
     private var centerButtons: some View {
         HStack(spacing: 44) {
-            if model.canSwitch {
-                roundButton("backward.end.fill", size: 54, label: loc("Önceki kanal", "Previous channel")) {
-                    model.previous()
+            if model.isLive {
+                if model.canSwitch {
+                    roundButton("backward.end.fill", size: 54, label: loc("Önceki kanal", "Previous channel")) {
+                        model.previous()
+                        scheduleHide()
+                    }
+                }
+            } else {
+                roundButton("gobackward.10", size: 54, label: loc("10 saniye geri", "Back 10 seconds")) {
+                    model.jump(-10)
                     scheduleHide()
                 }
             }
@@ -164,10 +200,17 @@ struct PlayerScreen: View {
                 model.togglePause()
                 scheduleHide()
             }
-            .opacity(model.errorText == nil ? 1 : 0)
-            if model.canSwitch {
-                roundButton("forward.end.fill", size: 54, label: loc("Sonraki kanal", "Next channel")) {
-                    model.next()
+            .opacity(model.errorText == nil && !model.finished ? 1 : 0)
+            if model.isLive {
+                if model.canSwitch {
+                    roundButton("forward.end.fill", size: 54, label: loc("Sonraki kanal", "Next channel")) {
+                        model.next()
+                        scheduleHide()
+                    }
+                }
+            } else {
+                roundButton("goforward.10", size: 54, label: loc("10 saniye ileri", "Forward 10 seconds")) {
+                    model.jump(10)
                     scheduleHide()
                 }
             }
@@ -175,16 +218,93 @@ struct PlayerScreen: View {
     }
 
     private var bottomBar: some View {
-        HStack {
-            if model.canSwitch {
-                Text("\(model.index + 1) / \(model.list.count)")
-                    .font(.footnote.monospacedDigit())
-                    .foregroundStyle(.white.opacity(0.8))
+        VStack(spacing: 6) {
+            if !model.isLive {
+                seekBar
             }
-            Spacer()
-            boostButton
-            tracksButton
+            HStack {
+                if model.isLive && model.canSwitch {
+                    Text("\(model.index + 1) / \(model.list.count)")
+                        .font(.footnote.monospacedDigit())
+                        .foregroundStyle(.white.opacity(0.8))
+                } else if !model.isLive, model.list.count > 1, let ch = model.current {
+                    Text(ch.group)
+                        .font(.footnote)
+                        .foregroundStyle(.white.opacity(0.8))
+                        .lineLimit(1)
+                }
+                Spacer()
+                boostButton
+                tracksButton
+            }
         }
+    }
+
+    private var seekBar: some View {
+        let shown = scrubbing ? scrubValue : model.position
+        return VStack(spacing: 2) {
+            Slider(
+                value: Binding(get: { scrubbing ? scrubValue : model.position },
+                               set: { scrubValue = $0 }),
+                in: 0...max(model.duration, 1),
+                onEditingChanged: { editing in
+                    if editing {
+                        hideWork?.cancel()
+                        scrubValue = model.position
+                        scrubbing = true
+                    } else {
+                        model.seek(to: scrubValue)
+                        scrubbing = false
+                        scheduleHide()
+                    }
+                }
+            )
+            .tint(theme.accent)
+            .disabled(model.duration <= 0)
+            HStack {
+                Text(formatTime(shown))
+                Spacer()
+                Text(model.duration > 0 ? "-" + formatTime(max(model.duration - shown, 0)) : "--:--")
+            }
+            .font(.caption.monospacedDigit())
+            .foregroundStyle(.white.opacity(0.85))
+        }
+    }
+
+    private var finishedView: some View {
+        VStack(spacing: 14) {
+            Image(systemName: "checkmark.circle.fill")
+                .font(.system(size: 40))
+                .foregroundStyle(theme.accent)
+            Text(loc("Bitti", "Finished"))
+                .font(.headline)
+                .foregroundStyle(.white)
+            HStack(spacing: 12) {
+                Button {
+                    model.togglePause()
+                } label: {
+                    Label(loc("Yeniden izle", "Watch again"), systemImage: "arrow.counterclockwise")
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                        .background(Color.white.opacity(0.18), in: Capsule())
+                }
+                Button {
+                    close()
+                } label: {
+                    Text(loc("Kapat", "Close"))
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 10)
+                        .background(theme.accentGradient, in: Capsule())
+                }
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(24)
+        .background(Color.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
     }
 
     private var boostButton: some View {
@@ -275,8 +395,15 @@ struct PlayerScreen: View {
     }
 
     private func close() {
+        saveProgress()
         model.stop()
         dismiss()
+    }
+
+    /// Film/bölümde kaldığın yeri kaydet.
+    private func saveProgress() {
+        guard !model.isLive, let ch = model.current, model.duration > 0 else { return }
+        store.saveProgress(key: ch.key, position: model.position, duration: model.duration, seriesId: model.seriesId)
     }
 }
 

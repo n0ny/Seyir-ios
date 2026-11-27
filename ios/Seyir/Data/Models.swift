@@ -58,9 +58,117 @@ struct AccountInfo: Codable, Equatable {
     var expiry: Date?
 }
 
-/// Liste başına favoriler ve son izlenenler.
+/// Film (Xtream VOD ya da M3U'daki film adresi).
+struct VodItem: Codable, Identifiable, Hashable {
+    /// "v<stream_id>" (Xtream) ya da "vm<sıra>" (M3U)
+    var id: String
+    /// Kalıcı anahtar: Xtream "v<stream_id>", M3U yayın adresi
+    var key: String
+    var name: String
+    var group: String
+    var poster: String?
+    var url: String
+    var streamId: String?
+    var rating: Double?
+    var added: Double?
+    var sk: String
+
+    init(id: String, key: String, name: String, group: String, poster: String?, url: String,
+         streamId: String?, rating: Double?, added: Double?) {
+        self.id = id
+        self.key = key
+        self.name = name
+        self.group = group
+        self.poster = poster
+        self.url = url
+        self.streamId = streamId
+        self.rating = rating
+        self.added = added
+        self.sk = name.searchKey
+    }
+
+    var posterURL: URL? {
+        guard let p = poster?.trimmed, !p.isEmpty else { return nil }
+        return URL(string: p)
+    }
+}
+
+/// Dizi. Xtream'de bölümler detay sayfasında sunucudan gelir; M3U'da bölümler listeden çıkarılır.
+struct SeriesItem: Codable, Identifiable, Hashable {
+    /// "s<series_id>" (Xtream) ya da "sm<ad>" (M3U)
+    var id: String
+    var name: String
+    var group: String
+    var poster: String?
+    var seriesId: String?
+    var rating: Double?
+    var plot: String?
+    var year: String?
+    /// Yalnız M3U dizilerinde dolu
+    var episodes: [Episode]?
+    var sk: String
+
+    init(id: String, name: String, group: String, poster: String?, seriesId: String?,
+         rating: Double?, plot: String?, year: String?, episodes: [Episode]?) {
+        self.id = id
+        self.name = name
+        self.group = group
+        self.poster = poster
+        self.seriesId = seriesId
+        self.rating = rating
+        self.plot = plot
+        self.year = year
+        self.episodes = episodes
+        self.sk = name.searchKey
+    }
+
+    var posterURL: URL? {
+        guard let p = poster?.trimmed, !p.isEmpty else { return nil }
+        return URL(string: p)
+    }
+}
+
+struct Episode: Codable, Identifiable, Hashable {
+    /// Kalıcı anahtar: "e<episode_id>" (Xtream) ya da yayın adresi (M3U)
+    var id: String
+    var season: Int
+    var number: Int
+    var title: String
+    var url: String
+    var plot: String?
+    var image: String?
+    var durationSecs: Double?
+
+    var code: String {
+        func two(_ n: Int) -> String { n < 10 ? "0\(n)" : "\(n)" }
+        return "S\(two(season))E\(two(number))"
+    }
+}
+
+/// Kaldığın yer.
+struct WatchProgress: Codable, Hashable {
+    var position: Double
+    var duration: Double
+    var updated: Double
+
+    var fraction: Double { duration > 0 ? min(max(position / duration, 0), 1) : 0 }
+}
+
+/// Bir listenin kanal, film ve dizileri (önbellek).
+struct LibraryData: Codable {
+    var channels: [Channel] = []
+    var movies: [VodItem] = []
+    var series: [SeriesItem] = []
+}
+
+/// Liste başına favoriler, son izlenenler, kaldığın yerler.
+/// Sonradan eklenen alanlar isteğe bağlı (eski kayıtlar sorunsuz okunsun diye).
 struct PlaylistState: Codable {
     var favorites: [String] = []
     var recents: [String] = []
     var account: AccountInfo?
+    var progress: [String: WatchProgress]?
+    /// dizi kimliği → son izlenen bölüm anahtarı
+    var lastEpisode: [String: String]?
+    var locks: [String]?
 }

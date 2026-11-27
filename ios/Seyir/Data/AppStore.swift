@@ -1,7 +1,7 @@
 import Foundation
 import SwiftUI
 
-/// Listeler, kanallar, favoriler ve son izlenenler.
+/// Listeler, kanallar, filmler, diziler, favoriler, son izlenenler, kaldığın yerler ve kilitler.
 /// Liste adresi, kullanıcı adı ve şifre yalnızca bu cihazda saklanır; hiçbir yere gönderilmez.
 @MainActor
 final class AppStore: ObservableObject {
@@ -11,11 +11,18 @@ final class AppStore: ObservableObject {
     @Published private(set) var activeId: String?
     @Published private(set) var channels: [Channel] = []
     @Published private(set) var groups: [String] = []
+    @Published private(set) var movies: [VodItem] = []
+    @Published private(set) var movieGroups: [String] = []
+    @Published private(set) var series: [SeriesItem] = []
+    @Published private(set) var seriesGroups: [String] = []
     @Published private(set) var loading = false
     @Published var loadError: String?
     @Published private(set) var favorites: Set<String> = []
     @Published private(set) var recents: [String] = []
     @Published private(set) var account: AccountInfo?
+    @Published private(set) var progress: [String: WatchProgress] = [:]
+    @Published private(set) var lastEpisode: [String: String] = [:]
+    @Published private(set) var locks: Set<String> = []
 
     private(set) var byKey: [String: Channel] = [:]
     private var loadTask: Task<Void, Never>?
@@ -28,7 +35,7 @@ final class AppStore: ObservableObject {
         if active == nil { activeId = playlists.first?.id }
         if let p = active {
             restoreState(for: p)
-            if let cached = Disk.loadCache([Channel].self, from: cacheName(p)) {
+            if let cached = Disk.loadCache(LibraryData.self, from: cacheName(p)) {
                 apply(cached)
             }
             reload()
@@ -37,43 +44,49 @@ final class AppStore: ObservableObject {
 
     // MARK: - Listeler
 
-    /// Bağlantıyı dener; başarılıysa kanalları döndürür (liste eklenmeden önce).
-    nonisolated static func fetch(_ p: Playlist) async throws -> (channels: [Channel], account: AccountInfo?) {
+    /// Bağlantıyı dener; başarılıysa kanal, film ve dizileri döndürür (liste eklenmeden önce).
+    nonisolated static func fetch(_ p: Playlist) async throws -> (library: LibraryData, account: AccountInfo?) {
         switch p.kind {
         case .xtream:
             let api = XtreamAPI(p)
             let acc = try await api.login()
-            let list = try await api.liveChannels()
-            return (list, acc)
+            async let liveTask = api.liveChannels()
+            // Film ve diziler gelmezse canlı kanallar yine de açılsın
+            async let moviesTask = try? api.movies()
+            async let seriesTask = try? api.series()
+            let live = try await liveTask
+            let mv = await moviesTask ?? []
+            let sr = await seriesTask ?? []
+            return (LibraryData(channels: live, movies: mv, series: sr), acc)
         case .m3u:
             guard let url = URL(string: p.server.trimmed), url.scheme != nil else { throw AppError.badAddress }
             let data = try await Net.data(url)
             let text = String(decoding: data, as: UTF8.self)
-            let list = M3UParser.parse(text)
-            if list.isEmpty { throw AppError.empty }
-            return (list, nil)
+            let all = M3UParser.parse(text)
+            if all.isEmpty { throw AppError.empty }
+            return (M3UParser.split(all), nil)
         }
     }
 
-    func add(_ p: Playlist, channels list: [Channel], account acc: AccountInfo?) {
+    func add(_ p: Playlist, library: LibraryData, account acc: AccountInfo?) {
         playlists.append(p)
         Disk.save(playlists, to: "playlists.json")
-        select(p, prefetched: list, account: acc)
+        select(p, prefetched: library, account: acc)
     }
 
-    func select(_ p: Playlist, prefetched: [Channel]? = nil, account acc: AccountInfo? = nil) {
+    func select(_ p: Playlist, prefetched: LibraryData? = nil, account acc: AccountInfo? = nil) {
         loadTask?.cancel()
         activeId = p.id
         UserDefaults.standard.set(p.id, forKey: "active_playlist")
         restoreState(for: p)
         loadError = nil
-        if let list = prefetched {
+        if let lib = prefetched {
             if let acc { account = acc; saveState() }
-            apply(list)
-            Disk.saveCache(list, to: cacheName(p))
+            apply(lib)
+            Disk.saveCache(lib, to: cacheName(p))
             loading = false
         } else {
-            apply(Disk.loadCache([Channel].self, from: cacheName(p)) ?? [])
+            apply(Disk.loadCache(LibraryData.self, from: cacheName(p)) ?? LibraryData())
             reload()
         }
     }
@@ -85,12 +98,13 @@ final class AppStore: ObservableObject {
         Disk.removeCache(cacheName(p))
         if activeId == p.id {
             loadTask?.cancel()
-            channels = []
-            groups = []
-            byKey = [:]
+            apply(LibraryData())
             account = nil
             favorites = []
             recents = []
+            progress = [:]
+            lastEpisode = [:]
+            locks = []
             if let first = playlists.first {
                 select(first)
             } else {
@@ -119,9 +133,9 @@ final class AppStore: ObservableObject {
                 let result = try await AppStore.fetch(p)
                 guard !Task.isCancelled, let self, self.activeId == p.id else { return }
                 if let acc = result.account { self.account = acc; self.saveState() }
-                self.apply(result.channels)
+                self.apply(result.library)
                 self.loading = false
-                Disk.saveCache(result.channels, to: self.cacheName(p))
+                Disk.saveCache(result.library, to: self.cacheName(p))
             } catch {
                 guard !Task.isCancelled, let self, self.activeId == p.id else { return }
                 self.loading = false
@@ -163,42 +177,113 @@ final class AppStore: ObservableObject {
         recents.compactMap { byKey[$0] }
     }
 
+    // MARK: - Kaldığın yer
+
+    func progress(for key: String) -> WatchProgress? { progress[key] }
+
+    /// Oynatıcı birkaç saniyede bir çağırır. %95'i geçince "izlendi" sayılır ve kayıt silinir.
+    func saveProgress(key: String, position: Double, duration: Double, seriesId: String?) {
+        guard duration > 0, position >= 0 else { return }
+        if let sid = seriesId { lastEpisode[sid] = key }
+        if position / duration >= 0.95 || duration - position < 60 && duration > 600 {
+            progress[key] = nil
+        } else if position >= 10 {
+            progress[key] = WatchProgress(position: position, duration: duration, updated: Date().timeIntervalSince1970)
+        }
+        saveState()
+    }
+
+    /// İzlemeye devam edilen filmler (en son izlenen önce)
+    var continueMovies: [VodItem] {
+        movies.filter { progress[$0.key] != nil }
+            .sorted { (progress[$0.key]?.updated ?? 0) > (progress[$1.key]?.updated ?? 0) }
+    }
+
+    /// İzlemeye devam edilen diziler
+    var continueSeries: [SeriesItem] {
+        func stamp(_ s: SeriesItem) -> Double {
+            guard let ep = lastEpisode[s.id] else { return 0 }
+            return progress[ep]?.updated ?? 1
+        }
+        return series.filter { lastEpisode[$0.id] != nil }.sorted { stamp($0) > stamp($1) }
+    }
+
+    // MARK: - Kilit
+
+    func isLocked(_ c: Channel) -> Bool {
+        locks.contains(LockKey.channel(c)) || locks.contains(LockKey.group(.live, c.group))
+    }
+
+    func isLocked(_ m: VodItem) -> Bool {
+        locks.contains(LockKey.movie(m)) || locks.contains(LockKey.group(.vod, m.group))
+    }
+
+    func isLocked(_ s: SeriesItem) -> Bool {
+        locks.contains(LockKey.series(s)) || locks.contains(LockKey.group(.ser, s.group))
+    }
+
+    func isGroupLocked(_ kind: LibraryKind, _ g: String) -> Bool {
+        locks.contains(LockKey.group(kind, g))
+    }
+
+    /// Tek öğenin kendi kilidi (grup kilidi ayrı)
+    func hasOwnLock(_ key: String) -> Bool { locks.contains(key) }
+
+    func setLock(_ key: String, _ on: Bool) {
+        if on { locks.insert(key) } else { locks.remove(key) }
+        saveState()
+    }
+
+    var lockedCount: Int {
+        channels.filter { isLocked($0) }.count + movies.filter { isLocked($0) }.count + series.filter { isLocked($0) }.count
+    }
+
     // MARK: - İç işler
 
-    private func apply(_ list: [Channel]) {
-        channels = list
+    private func apply(_ lib: LibraryData) {
+        channels = lib.channels
+        groups = AppStore.groupOrder(lib.channels.map(\.group))
+        movies = lib.movies
+        movieGroups = AppStore.groupOrder(lib.movies.map(\.group))
+        series = lib.series
+        seriesGroups = AppStore.groupOrder(lib.series.map(\.group))
+        var map: [String: Channel] = [:]
+        map.reserveCapacity(lib.channels.count)
+        for ch in lib.channels where map[ch.key] == nil { map[ch.key] = ch }
+        byKey = map
+    }
+
+    /// İlk görülme sırası; grupsuzlar ("Diğer") en sona.
+    private static func groupOrder(_ all: [String]) -> [String] {
         var seen = Set<String>()
         var order: [String] = []
-        var map: [String: Channel] = [:]
-        map.reserveCapacity(list.count)
-        for ch in list {
-            if !seen.contains(ch.group) {
-                seen.insert(ch.group)
-                order.append(ch.group)
-            }
-            if map[ch.key] == nil { map[ch.key] = ch }
+        for g in all where !seen.contains(g) {
+            seen.insert(g)
+            order.append(g)
         }
-        // "Diğer" (grupsuz) en sona
         if let i = order.firstIndex(of: ""), order.count > 1 {
             order.remove(at: i)
             order.append("")
         }
-        groups = order
-        byKey = map
+        return order
     }
 
-    private func cacheName(_ p: Playlist) -> String { "channels-\(p.id).json" }
+    private func cacheName(_ p: Playlist) -> String { "library-\(p.id).json" }
 
     private func restoreState(for p: Playlist) {
         let st = Disk.load(PlaylistState.self, from: "state-\(p.id).json") ?? PlaylistState()
         favorites = Set(st.favorites)
         recents = st.recents
         account = st.account
+        progress = st.progress ?? [:]
+        lastEpisode = st.lastEpisode ?? [:]
+        locks = Set(st.locks ?? [])
     }
 
     private func saveState() {
         guard let id = activeId else { return }
-        let st = PlaylistState(favorites: Array(favorites), recents: recents, account: account)
+        let st = PlaylistState(favorites: Array(favorites), recents: recents, account: account,
+                               progress: progress, lastEpisode: lastEpisode, locks: Array(locks))
         Disk.save(st, to: "state-\(id).json")
     }
 }

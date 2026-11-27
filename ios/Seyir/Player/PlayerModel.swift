@@ -6,21 +6,39 @@ struct TrackOption: Identifiable, Hashable {
     let name: String
 }
 
+/// Oynatılacak öğe listesi. Canlı kanallarda liste kanallar, dizide sezonun bölümleri, filmde tek öğe.
+struct PlayRequest: Identifiable {
+    let id = UUID()
+    let list: [Channel]
+    let index: Int
+    var isLive: Bool = true
+    /// Film/bölüm için başlangıç saniyesi (kaldığın yer)
+    var startAt: Double = 0
+    /// Dizi bölümlerinde "son izlenen bölüm" kaydı için
+    var seriesId: String?
+}
+
 /// VLC motoruyla oynatıcı. Ana iş parçacığında kullanılır.
 final class PlayerModel: ObservableObject {
     let player = VLCMediaPlayer()
+    let isLive: Bool
+    let seriesId: String?
 
     @Published private(set) var list: [Channel]
     @Published private(set) var index: Int
     @Published private(set) var buffering = true
     @Published private(set) var errorText: String?
     @Published private(set) var paused = false
+    @Published private(set) var finished = false
     @Published private(set) var audioTracks: [TrackOption] = []
     @Published private(set) var subtitleTracks: [TrackOption] = []
     @Published private(set) var currentAudio: Int32 = -1
     @Published private(set) var currentSubtitle: Int32 = -1
     /// Ses güçlendirici: 0 kapalı, 1-2-3 seviye (cihazda saklanır)
     @Published private(set) var boost: Int = min(max(UserDefaults.standard.integer(forKey: "boost"), 0), 3)
+    /// Film/bölüm: saniye
+    @Published private(set) var position: Double = 0
+    @Published private(set) var duration: Double = 0
 
     private var timer: Timer?
     private var startedAt = Date()
@@ -28,14 +46,20 @@ final class PlayerModel: ObservableObject {
     private var reconnects = 0
     private var ticks = 0
     private var boostApplied = false
+    private var pendingStart: Double
 
-    init(list: [Channel], index: Int) {
-        self.list = list
-        self.index = list.indices.contains(index) ? index : 0
+    init(request: PlayRequest) {
+        self.list = request.list
+        self.index = request.list.indices.contains(request.index) ? request.index : 0
+        self.isLive = request.isLive
+        self.seriesId = request.seriesId
+        self.pendingStart = request.startAt
     }
 
     var current: Channel? { list.indices.contains(index) ? list[index] : nil }
     var canSwitch: Bool { list.count > 1 }
+    var hasNext: Bool { isLive ? canSwitch : index + 1 < list.count }
+    var hasPrevious: Bool { isLive ? canSwitch : index > 0 }
 
     func start() {
         play(at: index)
@@ -59,17 +83,28 @@ final class PlayerModel: ObservableObject {
     }
 
     func next() {
-        guard canSwitch else { return }
-        play(at: (index + 1) % list.count)
+        if isLive {
+            guard canSwitch else { return }
+            play(at: (index + 1) % list.count)
+        } else if hasNext {
+            pendingStart = 0
+            play(at: index + 1)
+        }
     }
 
     func previous() {
-        guard canSwitch else { return }
-        play(at: (index - 1 + list.count) % list.count)
+        if isLive {
+            guard canSwitch else { return }
+            play(at: (index - 1 + list.count) % list.count)
+        } else if hasPrevious {
+            pendingStart = 0
+            play(at: index - 1)
+        }
     }
 
     func retry() {
         reconnects = 0
+        if !isLive && position > 5 { pendingStart = position }
         if let ch = current { open(ch) }
     }
 
@@ -78,14 +113,39 @@ final class PlayerModel: ObservableObject {
             player.pause()
             paused = true
         } else {
+            if finished, let ch = current {
+                pendingStart = 0
+                open(ch)
+                return
+            }
             player.play()
             paused = false
         }
     }
 
+    /// Film/bölümde ileri-geri (saniye)
+    func jump(_ seconds: Int) {
+        guard !isLive, duration > 0 else { return }
+        let target = min(max(position + Double(seconds), 0), duration - 1)
+        seek(to: target)
+    }
+
+    /// Film/bölümde belirli saniyeye git
+    func seek(to seconds: Double) {
+        guard !isLive, duration > 0 else { return }
+        let f = min(max(seconds / duration, 0), 0.999)
+        player.position = Float(f)
+        position = seconds
+    }
+
     func setAudio(_ id: Int32) {
         player.currentAudioTrackIndex = id
         currentAudio = id
+    }
+
+    func setSubtitle(_ id: Int32) {
+        player.currentVideoSubTitleIndex = id
+        currentSubtitle = id
     }
 
     func cycleBoost() {
@@ -102,17 +162,13 @@ final class PlayerModel: ObservableObject {
         }
     }
 
-    func setSubtitle(_ id: Int32) {
-        player.currentVideoSubTitleIndex = id
-        currentSubtitle = id
-    }
-
     // MARK: - İç işler
 
     private func open(_ ch: Channel) {
         errorText = nil
         buffering = true
         paused = false
+        finished = false
         everPlayed = false
         startedAt = Date()
         audioTracks = []
@@ -120,6 +176,8 @@ final class PlayerModel: ObservableObject {
         currentAudio = -1
         currentSubtitle = -1
         boostApplied = false
+        position = pendingStart
+        duration = 0
 
         guard let url = URL(string: ch.url) else {
             buffering = false
@@ -128,7 +186,13 @@ final class PlayerModel: ObservableObject {
         }
         let media = VLCMedia(url: url)
         media.addOption(":network-caching=1500")
-        media.addOption(":live-caching=1500")
+        if isLive {
+            media.addOption(":live-caching=1500")
+        } else if pendingStart > 5 {
+            // Kaldığın yerden başla
+            media.addOption(":start-time=\(Int(pendingStart))")
+        }
+        pendingStart = 0
         player.media = media
         player.play()
     }
@@ -144,11 +208,12 @@ final class PlayerModel: ObservableObject {
                 applyBoost()
                 boostApplied = true
             }
+            if !isLive { updateTime() }
             // Ses/altyazı izleri yayın başladıktan sonra gelir; ara ara tazele
             if audioTracks.isEmpty || ticks % 8 == 0 { refreshTracks() }
             return
         }
-        if errorText != nil {
+        if errorText != nil || finished {
             if buffering { buffering = false }
             return
         }
@@ -157,7 +222,17 @@ final class PlayerModel: ObservableObject {
             fail(loc("Yayın açılamadı. Kanal şu an yayında olmayabilir.",
                      "Could not open the stream. The channel may be offline right now."))
         case .ended, .stopped:
-            if everPlayed && reconnects < 3, let ch = current {
+            if !isLive && everPlayed {
+                // Film/bölüm bitti
+                buffering = false
+                if duration > 0 { position = duration }
+                if hasNext {
+                    next()
+                } else {
+                    finished = true
+                    paused = true
+                }
+            } else if everPlayed && reconnects < 3, let ch = current {
                 // Canlı yayın koptu: kendiliğinden yeniden bağlan
                 reconnects += 1
                 let saved = reconnects
@@ -172,6 +247,7 @@ final class PlayerModel: ObservableObject {
             }
         case .paused:
             if buffering { buffering = false }
+            if !isLive { updateTime() }
         default:
             if !paused && !buffering { buffering = true }
             if (!everPlayed || reconnects > 0) && Date().timeIntervalSince(startedAt) > 25 {
@@ -179,6 +255,15 @@ final class PlayerModel: ObservableObject {
                 fail(loc("Yayın zaman aşımına uğradı. Bağlantını ya da kanalı kontrol et.",
                          "The stream timed out. Check your connection or the channel."))
             }
+        }
+    }
+
+    private func updateTime() {
+        let t = Double(player.time.intValue) / 1000
+        if t >= 0 { position = t }
+        if let m = player.media as VLCMedia? {
+            let len = Double(m.length.intValue) / 1000
+            if len > 0 { duration = len }
         }
     }
 
@@ -209,4 +294,13 @@ final class PlayerModel: ObservableObject {
         }
         return out
     }
+}
+
+/// "1:05:09" ya da "12:34"
+func formatTime(_ seconds: Double) -> String {
+    guard seconds.isFinite, seconds >= 0 else { return "0:00" }
+    let s = Int(seconds)
+    let h = s / 3600, m = (s % 3600) / 60, sec = s % 60
+    func two(_ n: Int) -> String { n < 10 ? "0\(n)" : "\(n)" }
+    return h > 0 ? "\(h):\(two(m)):\(two(sec))" : "\(m):\(two(sec))"
 }

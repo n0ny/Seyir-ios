@@ -4,6 +4,7 @@ import SwiftUI
 struct SettingsView: View {
     @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var store: AppStore
+    @EnvironmentObject private var lock: LockManager
     @Environment(\.theme) private var theme
 
     @State private var showAdd = false
@@ -11,6 +12,8 @@ struct SettingsView: View {
     @State private var renaming: Playlist?
     @State private var newName = ""
     @State private var showPrivacy = false
+    @State private var pinRequest: PinRequest?
+    @State private var newPinRequest: PinRequest?
 
     var body: some View {
         NavigationStack {
@@ -19,6 +22,7 @@ struct SettingsView: View {
                 List {
                     listsSection
                     themeSection
+                    lockSection
                     languageSection
                     generalSection
                     Section {
@@ -33,6 +37,8 @@ struct SettingsView: View {
             .navigationBarTitleDisplayMode(.inline)
             .themedBars(theme)
         }
+        .pinSheet($pinRequest, lock: lock, theme: theme)
+        .pinSheet($newPinRequest, lock: lock, theme: theme, forceNew: true)
         .sheet(isPresented: $showPrivacy) {
             InAppBrowser(url: URL(string: "https://barisguresci.com.tr/seyir/gizlilik.html")!)
                 .ignoresSafeArea()
@@ -173,6 +179,95 @@ struct SettingsView: View {
         } header: {
             header(loc("Tema", "Theme"))
         }
+    }
+
+    // MARK: - Kilit
+
+    private var lockSection: some View {
+        Section {
+            Button {
+                if lock.hasPin {
+                    pinRequest = PinRequest(title: loc("Mevcut şifre", "Current PIN")) {
+                        newPinRequest = PinRequest(title: "") {}
+                    }
+                } else {
+                    newPinRequest = PinRequest(title: "") {}
+                }
+            } label: {
+                Label(lock.hasPin ? loc("Şifreyi değiştir", "Change PIN") : loc("Şifre belirle", "Set a PIN"),
+                      systemImage: "key")
+                    .foregroundStyle(theme.text)
+            }
+            .listRowBackground(theme.surface)
+
+            Picker(selection: askBinding) {
+                ForEach(PinAsk.allCases) { a in
+                    Text(a.label).tag(a)
+                }
+            } label: {
+                Label(loc("Şifre sorulsun", "Ask for PIN"), systemImage: "clock")
+                    .foregroundStyle(theme.text)
+            }
+            .listRowBackground(theme.surface)
+
+            Toggle(isOn: hideBinding) {
+                Label(loc("Kilitli içeriği listelerde gizle", "Hide locked content in lists"), systemImage: "eye.slash")
+                    .foregroundStyle(theme.text)
+            }
+            .tint(theme.accent)
+            .listRowBackground(theme.surface)
+
+            NavigationLink {
+                GroupLockView()
+            } label: {
+                Label(loc("Grupları kilitle", "Lock groups"), systemImage: "folder")
+                    .foregroundStyle(theme.text)
+            }
+            .listRowBackground(theme.surface)
+
+            if let label = lock.openLabel {
+                Button {
+                    lock.lockNow()
+                } label: {
+                    Label(label + " · " + loc("Şimdi kilitle", "Lock now"), systemImage: "lock.open.fill")
+                        .foregroundStyle(Color.orange)
+                }
+                .listRowBackground(theme.surface)
+            }
+        } header: {
+            header(loc("Kilit", "Lock"))
+        } footer: {
+            Text(loc("Kilitlemek serbesttir, kilidi kaldırmak şifre ister. Kilitli içerik \"Kilitli\" bölümünde toplanır. Şifreni unutursan uygulamayı silip yeniden kurman gerekir.",
+                     "Locking is free, removing a lock needs the PIN. Locked content is collected in the \"Locked\" section. If you forget your PIN, you'll need to delete and reinstall the app."))
+                .foregroundStyle(theme.textDim)
+        }
+    }
+
+    /// Sıklığı değiştirmek şifre ister (şifre varsa).
+    private var askBinding: Binding<PinAsk> {
+        Binding(get: { lock.ask }, set: { newValue in
+            guard newValue != lock.ask else { return }
+            if lock.hasPin && !lock.isUnlocked {
+                pinRequest = PinRequest(title: loc("Ayarı değiştirmek için şifre", "PIN to change this setting")) {
+                    lock.ask = newValue
+                }
+            } else {
+                lock.ask = newValue
+            }
+        })
+    }
+
+    /// Gizlemeyi kapatmak (kilitlileri göstermek) şifre ister.
+    private var hideBinding: Binding<Bool> {
+        Binding(get: { lock.hideLocked }, set: { newValue in
+            if !newValue && lock.hasPin && !lock.isUnlocked {
+                pinRequest = PinRequest(title: loc("Ayarı değiştirmek için şifre", "PIN to change this setting")) {
+                    lock.hideLocked = false
+                }
+            } else {
+                lock.hideLocked = newValue
+            }
+        })
     }
 
     // MARK: - Dil
@@ -359,5 +454,69 @@ struct FlowLayout: Layout {
             x += sz.width + spacing
             rowH = max(rowH, sz.height)
         }
+    }
+}
+
+// MARK: - Grupları kilitle
+
+@MainActor
+struct GroupLockView: View {
+    @EnvironmentObject private var store: AppStore
+    @EnvironmentObject private var lock: LockManager
+    @Environment(\.theme) private var theme
+    @State private var pinRequest: PinRequest?
+
+    var body: some View {
+        ZStack {
+            theme.background.ignoresSafeArea()
+            List {
+                section(loc("Canlı kanal grupları", "Live channel groups"), kind: .live, groups: store.groups)
+                section(loc("Film grupları", "Movie groups"), kind: .vod, groups: store.movieGroups)
+                section(loc("Dizi grupları", "Series groups"), kind: .ser, groups: store.seriesGroups)
+            }
+            .scrollContentBackground(.hidden)
+        }
+        .navigationTitle(loc("Grupları kilitle", "Lock groups"))
+        .navigationBarTitleDisplayMode(.inline)
+        .pinSheet($pinRequest, lock: lock, theme: theme)
+    }
+
+    @ViewBuilder
+    private func section(_ title: String, kind: LibraryKind, groups: [String]) -> some View {
+        if !groups.isEmpty {
+            Section {
+                ForEach(groups, id: \.self) { g in
+                    Toggle(isOn: binding(kind, g)) {
+                        Text(Channel.groupTitle(g))
+                            .foregroundStyle(theme.text)
+                    }
+                    .tint(Color.orange)
+                    .listRowBackground(theme.surface)
+                }
+            } header: {
+                Text(title)
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(theme.textDim)
+            }
+        }
+    }
+
+    private func binding(_ kind: LibraryKind, _ g: String) -> Binding<Bool> {
+        let key = LockKey.group(kind, g)
+        return Binding(get: { store.hasOwnLock(key) }, set: { on in
+            if on {
+                if lock.hasPin {
+                    store.setLock(key, true)
+                } else {
+                    pinRequest = PinRequest(title: "") { store.setLock(key, true) }
+                }
+            } else if lock.isUnlocked {
+                store.setLock(key, false)
+            } else {
+                pinRequest = PinRequest(title: loc("Kilidi kaldırmak için şifre", "PIN to remove the lock")) {
+                    store.setLock(key, false)
+                }
+            }
+        })
     }
 }
