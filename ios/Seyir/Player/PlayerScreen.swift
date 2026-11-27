@@ -182,8 +182,33 @@ struct PlayerScreen: View {
                     .foregroundStyle(.white.opacity(0.8))
             }
             Spacer()
+            boostButton
             tracksButton
         }
+    }
+
+    private var boostButton: some View {
+        Button {
+            model.cycleBoost()
+            scheduleHide()
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: model.boost == 0 ? "speaker.wave.2" : "speaker.wave.3.fill")
+                    .font(.system(size: 16, weight: .semibold))
+                if model.boost > 0 {
+                    Text("\(model.boost)")
+                        .font(.system(size: 15, weight: .heavy, design: .rounded))
+                }
+            }
+            .foregroundStyle(model.boost == 0 ? Color.white : Color.black)
+            .frame(minWidth: 44, minHeight: 44)
+            .padding(.horizontal, model.boost == 0 ? 0 : 6)
+            .background(
+                Capsule().fill(model.boost == 0 ? AnyShapeStyle(Color.white.opacity(0.15)) : AnyShapeStyle(theme.accentGradient))
+            )
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(loc("Ses güçlendirici", "Volume boost"))
     }
 
     private var tracksButton: some View {

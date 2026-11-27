@@ -19,12 +19,15 @@ final class PlayerModel: ObservableObject {
     @Published private(set) var subtitleTracks: [TrackOption] = []
     @Published private(set) var currentAudio: Int32 = -1
     @Published private(set) var currentSubtitle: Int32 = -1
+    /// Ses güçlendirici: 0 kapalı, 1-2-3 seviye (cihazda saklanır)
+    @Published private(set) var boost: Int = min(max(UserDefaults.standard.integer(forKey: "boost"), 0), 3)
 
     private var timer: Timer?
     private var startedAt = Date()
     private var everPlayed = false
     private var reconnects = 0
     private var ticks = 0
+    private var boostApplied = false
 
     init(list: [Channel], index: Int) {
         self.list = list
@@ -85,6 +88,20 @@ final class PlayerModel: ObservableObject {
         currentAudio = id
     }
 
+    func cycleBoost() {
+        boost = (boost + 1) % 4
+        UserDefaults.standard.set(boost, forKey: "boost")
+        applyBoost()
+    }
+
+    /// VLC sesi 100'ün üstünde yükseltir (en çok 200).
+    private func applyBoost() {
+        let levels: [Int32] = [100, 140, 170, 200]
+        if let audio = player.audio as VLCAudio? {
+            audio.volume = numericCast(levels[boost])
+        }
+    }
+
     func setSubtitle(_ id: Int32) {
         player.currentVideoSubTitleIndex = id
         currentSubtitle = id
@@ -102,6 +119,7 @@ final class PlayerModel: ObservableObject {
         subtitleTracks = []
         currentAudio = -1
         currentSubtitle = -1
+        boostApplied = false
 
         guard let url = URL(string: ch.url) else {
             buffering = false
@@ -122,6 +140,10 @@ final class PlayerModel: ObservableObject {
             reconnects = 0
             if buffering { buffering = false }
             if errorText != nil { errorText = nil }
+            if !boostApplied {
+                applyBoost()
+                boostApplied = true
+            }
             // Ses/altyazı izleri yayın başladıktan sonra gelir; ara ara tazele
             if audioTracks.isEmpty || ticks % 8 == 0 { refreshTracks() }
             return

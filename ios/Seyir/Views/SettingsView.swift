@@ -10,6 +10,7 @@ struct SettingsView: View {
     @State private var toDelete: Playlist?
     @State private var renaming: Playlist?
     @State private var newName = ""
+    @State private var showPrivacy = false
 
     var body: some View {
         NavigationStack {
@@ -31,6 +32,10 @@ struct SettingsView: View {
             .navigationTitle(loc("Ayarlar", "Settings"))
             .navigationBarTitleDisplayMode(.inline)
             .themedBars(theme)
+        }
+        .sheet(isPresented: $showPrivacy) {
+            InAppBrowser(url: URL(string: "https://barisguresci.com.tr/seyir/gizlilik.html")!)
+                .ignoresSafeArea()
         }
         .sheet(isPresented: $showAdd) {
             AddPlaylistView()
@@ -200,13 +205,20 @@ struct SettingsView: View {
             .disabled(store.recents.isEmpty)
             .listRowBackground(theme.surface)
 
-            if let url = URL(string: "https://barisguresci.com.tr/seyir/gizlilik.html") {
-                Link(destination: url) {
-                    Label(loc("Gizlilik politikası", "Privacy policy"), systemImage: "hand.raised")
-                        .foregroundStyle(theme.text)
-                }
-                .listRowBackground(theme.surface)
+            Toggle(isOn: $settings.resumeOnLaunch) {
+                Label(loc("Açılışta son kanalı aç", "Open last channel on launch"), systemImage: "play.circle")
+                    .foregroundStyle(theme.text)
             }
+            .tint(theme.accent)
+            .listRowBackground(theme.surface)
+
+            Button {
+                showPrivacy = true
+            } label: {
+                Label(loc("Gizlilik politikası", "Privacy policy"), systemImage: "hand.raised")
+                    .foregroundStyle(theme.text)
+            }
+            .listRowBackground(theme.surface)
         } header: {
             header(loc("Genel", "General"))
         }
@@ -219,57 +231,133 @@ struct SettingsView: View {
     }
 }
 
-// MARK: - Hakkında kartı
+// MARK: - Hakkında kartı (Android'deki kartla aynı içerik)
 
 struct AboutCard: View {
     @Environment(\.theme) private var theme
 
     private var version: String {
-        let v = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1"
-        return "iOS \(v)"
+        Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1"
     }
 
     var body: some View {
-        VStack(spacing: 14) {
-            EyeLogo(size: 84)
-                .padding(.top, 8)
-            VStack(spacing: 4) {
-                Text("Seyir IPTV")
-                    .font(.title2.weight(.heavy))
-                    .foregroundStyle(theme.text)
-                Text(version)
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(theme.textDim)
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 14) {
+                Image("AppIconImage")
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: 68, height: 68)
+                    .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                VStack(alignment: .leading, spacing: 3) {
+                    (Text("Seyir ").foregroundColor(theme.text) + Text("IPTV").foregroundColor(theme.accent))
+                        .font(.title2.weight(.heavy))
+                    Text(loc("iPhone için ücretsiz IPTV oynatıcı", "Free IPTV player for iPhone"))
+                        .font(.subheadline)
+                        .foregroundStyle(theme.text.opacity(0.85))
+                    Text(loc("Sürüm \(version)", "Version \(version)"))
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(theme.accent)
+                }
             }
-            Text(loc("Ücretsiz ve reklamsız IPTV oynatıcı. Uygulamada hazır kanal ya da liste yoktur; kendi listeni eklersin.",
-                     "A free, ad-free IPTV player. The app contains no channels or lists; you add your own."))
-                .font(.footnote)
-                .foregroundStyle(theme.textDim)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 8)
 
-            Divider().overlay(theme.textDim.opacity(0.3))
+            FlowChips(items: [loc("Reklamsız", "No ads"), loc("Ücretsiz", "Free"),
+                              loc("Abonelik yok", "No subscription"), loc("Verilerin sende", "Your data stays with you")])
 
-            HStack(spacing: 10) {
-                TurkishFlag(height: 22)
-                Text(loc("Türkiye'de geliştirildi", "Made in Türkiye"))
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(theme.text)
+            VStack(alignment: .leading, spacing: 12) {
+                bullet("lock.fill", loc("Liste adresin, kullanıcı adın ve şifren yalnızca bu cihazda saklanır. Hiçbir sunucuya gönderilmez.",
+                                        "Your list address, username and password are stored only on this device. They are never sent to any server."))
+                bullet("info.circle.fill", loc("Seyir IPTV hiçbir kanal, film ya da dizi sunmaz. Yalnızca senin servis sağlayıcından aldığın listeyi oynatır.",
+                                               "Seyir IPTV does not provide any channels, movies or series. It only plays the list you get from your own provider."))
+                bullet("heart.fill", loc("Hiçbir kazanç amacı olmadan, iyi bir izleme deneyimi için hazırlandı.",
+                                         "Made without any profit motive, for a good viewing experience."))
+                bullet("film.fill", loc("Film ve dizi bilgileri ile görselleri TMDB'den alınır. Bu ürün TMDB API'sini kullanır ancak TMDB tarafından onaylanmamış ya da sertifikalandırılmamıştır.",
+                                        "Movie and series details and images come from TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB."))
             }
-            Text("Barış Güreşçi")
-                .font(.custom("SnellRoundhand-Bold", size: 30))
-                .foregroundStyle(theme.accentGradient)
-                .padding(.top, -4)
 
-            Text(loc("Bu ürün TMDB API'sini kullanır ancak TMDB tarafından onaylanmamış ya da sertifikalandırılmamıştır.",
-                     "This product uses the TMDB API but is not endorsed or certified by TMDB."))
-                .font(.caption2)
-                .foregroundStyle(theme.textDim)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal, 8)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 8) {
+                    TurkishFlag(height: 16)
+                    Text(loc("Türkiye'de geliştirildi", "Made in Türkiye"))
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(theme.text)
+                }
+                Text("Barış Güreşçi")
+                    .font(.custom("SnellRoundhand-Bold", size: 28))
+                    .foregroundStyle(theme.accentGradient)
+            }
         }
         .padding(20)
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, alignment: .leading)
         .background(theme.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+    }
+
+    private func bullet(_ icon: String, _ text: String) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: icon)
+                .font(.footnote)
+                .foregroundStyle(theme.accent)
+                .frame(width: 20)
+                .padding(.top, 1)
+            Text(text)
+                .font(.footnote)
+                .foregroundStyle(theme.text.opacity(0.9))
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+/// Satıra sığmayan çipleri alt satıra geçiren basit dizilim.
+struct FlowChips: View {
+    @Environment(\.theme) private var theme
+    let items: [String]
+
+    var body: some View {
+        FlowLayout(spacing: 8) {
+            ForEach(items, id: \.self) { t in
+                Text(t)
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(theme.accent)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .background(theme.accent.opacity(0.15), in: Capsule())
+                    .overlay(Capsule().stroke(theme.accent.opacity(0.35), lineWidth: 1))
+            }
+        }
+    }
+}
+
+struct FlowLayout: Layout {
+    var spacing: CGFloat = 8
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let maxWidth = proposal.width ?? .infinity
+        var x: CGFloat = 0, y: CGFloat = 0, rowH: CGFloat = 0, widest: CGFloat = 0
+        for v in subviews {
+            let sz = v.sizeThatFits(.unspecified)
+            if x > 0 && x + sz.width > maxWidth {
+                x = 0
+                y += rowH + spacing
+                rowH = 0
+            }
+            x += sz.width + spacing
+            rowH = max(rowH, sz.height)
+            widest = max(widest, x - spacing)
+        }
+        return CGSize(width: proposal.width ?? widest, height: y + rowH)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX, y = bounds.minY, rowH: CGFloat = 0
+        for v in subviews {
+            let sz = v.sizeThatFits(.unspecified)
+            if x > bounds.minX && x + sz.width > bounds.maxX {
+                x = bounds.minX
+                y += rowH + spacing
+                rowH = 0
+            }
+            v.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(sz))
+            x += sz.width + spacing
+            rowH = max(rowH, sz.height)
+        }
     }
 }

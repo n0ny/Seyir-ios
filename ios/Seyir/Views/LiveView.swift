@@ -15,7 +15,11 @@ struct PlayRequest: Identifiable {
 
 @MainActor
 struct LiveView: View {
+    /// Açılışta son kanal yalnızca bir kez açılsın (dil/tema değişince ekran yeniden kurulsa da).
+    private static var didResume = false
+
     @EnvironmentObject private var store: AppStore
+    @EnvironmentObject private var settings: AppSettings
     @Environment(\.theme) private var theme
 
     @State private var filter: ChannelFilter = .all
@@ -77,6 +81,18 @@ struct LiveView: View {
             filter = .all
             query = ""
         }
+        .onAppear { resumeLastChannel() }
+        .onChange(of: store.channels.count) { _ in resumeLastChannel() }
+    }
+
+    /// Uygulama açılınca son izlenen kanalı kaldığın yerden aç.
+    private func resumeLastChannel() {
+        guard !LiveView.didResume, !store.channels.isEmpty, playing == nil else { return }
+        LiveView.didResume = true
+        guard settings.resumeOnLaunch,
+              let key = store.recents.first,
+              let idx = store.channels.firstIndex(where: { $0.key == key }) else { return }
+        playing = PlayRequest(list: store.channels, index: idx)
     }
 
     // MARK: - Liste
