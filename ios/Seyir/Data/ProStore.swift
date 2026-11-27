@@ -126,7 +126,7 @@ final class ProStore: ObservableObject {
         message = nil
         defer { purchasing = false }
         do {
-            try await AppStore.sync()
+            try await StoreKit.AppStore.sync()
             await refresh()
             message = storePro
                 ? loc("Satın alımın geri yüklendi.", "Your purchase has been restored.")
