@@ -193,6 +193,7 @@ struct MovieDetailView: View {
         .fullScreenCover(item: $playing) { req in
             PlayerScreen(request: req)
                 .environmentObject(store)
+                .environmentObject(lock)
                 .environment(\.theme, theme)
         }
         .pinSheet($pinRequest, lock: lock, theme: theme)
@@ -310,6 +311,7 @@ struct SeriesDetailView: View {
         .fullScreenCover(item: $playing) { req in
             PlayerScreen(request: req)
                 .environmentObject(store)
+                .environmentObject(lock)
                 .environment(\.theme, theme)
         }
         .pinSheet($pinRequest, lock: lock, theme: theme)

@@ -71,6 +71,7 @@ struct LiveView: View {
         .fullScreenCover(item: $playing) { req in
             PlayerScreen(request: req)
                 .environmentObject(store)
+                .environmentObject(lock)
                 .environment(\.theme, theme)
         }
         .sheet(isPresented: $showAdd) {

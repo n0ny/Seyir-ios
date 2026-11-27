@@ -20,6 +20,7 @@ struct VLCVideoSurface: UIViewRepresentable {
 @MainActor
 struct PlayerScreen: View {
     @EnvironmentObject private var store: AppStore
+    @EnvironmentObject private var lock: LockManager
     @Environment(\.dismiss) private var dismiss
     @Environment(\.theme) private var theme
 
@@ -27,6 +28,7 @@ struct PlayerScreen: View {
     @State private var showControls = true
     @State private var hideWork: DispatchWorkItem?
     @State private var showTracks = false
+    @State private var pinRequest: PinRequest?
     @State private var scrubbing = false
     @State private var scrubValue: Double = 0
 
@@ -103,6 +105,7 @@ struct PlayerScreen: View {
         .onChange(of: Int(model.position) / 5) { _ in
             saveProgress()
         }
+        .pinSheet($pinRequest, lock: lock, theme: theme)
         .sheet(isPresented: $showTracks, onDismiss: { scheduleHide() }) {
             TracksSheet(model: model)
                 .environment(\.theme, theme)
@@ -234,6 +237,7 @@ struct PlayerScreen: View {
                         .lineLimit(1)
                 }
                 Spacer()
+                lockButton
                 boostButton
                 tracksButton
             }
@@ -305,6 +309,38 @@ struct PlayerScreen: View {
         }
         .padding(24)
         .background(Color.black.opacity(0.6), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+
+    /// Kanal (canlı), film ya da dizinin kendi kilit anahtarı
+    private var currentLockKey: String? {
+        guard let ch = model.current else { return nil }
+        if model.isLive { return "ch:" + ch.key }
+        if let sid = model.seriesId { return "ser:" + sid }
+        return "vod:" + ch.key
+    }
+
+    private var lockButton: some View {
+        let key = currentLockKey
+        let on = key.map { store.hasOwnLock($0) } ?? false
+        return roundButton(on ? "lock.fill" : "lock.open", tint: on ? .orange : .white,
+                           label: on ? loc("Kilidi kaldır", "Remove lock") : loc("Kilitle", "Lock")) {
+            guard let key else { return }
+            hideWork?.cancel()
+            if on {
+                if lock.isUnlocked {
+                    store.setLock(key, false)
+                } else {
+                    pinRequest = PinRequest(title: loc("Kilidi kaldırmak için şifre", "PIN to remove the lock")) {
+                        store.setLock(key, false)
+                    }
+                }
+            } else if !lock.hasPin {
+                pinRequest = PinRequest(title: "") { store.setLock(key, true) }
+            } else {
+                store.setLock(key, true)
+            }
+            scheduleHide()
+        }
     }
 
     private var boostButton: some View {

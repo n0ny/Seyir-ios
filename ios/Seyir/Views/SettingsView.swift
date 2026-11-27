@@ -40,8 +40,8 @@ struct SettingsView: View {
         .pinSheet($pinRequest, lock: lock, theme: theme)
         .pinSheet($newPinRequest, lock: lock, theme: theme, forceNew: true)
         .sheet(isPresented: $showPrivacy) {
-            InAppBrowser(url: URL(string: "https://barisguresci.com.tr/seyir/gizlilik.html")!)
-                .ignoresSafeArea()
+            PrivacyView()
+                .environment(\.theme, theme)
         }
         .sheet(isPresented: $showAdd) {
             AddPlaylistView()
@@ -355,8 +355,21 @@ struct AboutCard: View {
                 }
             }
 
-            FlowChips(items: [loc("Reklamsız", "No ads"), loc("Ücretsiz", "Free"),
-                              loc("Abonelik yok", "No subscription"), loc("Verilerin sende", "Your data stays with you")])
+            HStack(spacing: 6) {
+                ForEach([loc("Reklamsız", "No ads"), loc("Ücretsiz", "Free"),
+                         loc("Abonelik yok", "No subscription"), loc("Verilerin sende", "Your data, your device")], id: \.self) { t in
+                    Text(t)
+                        .font(.caption.weight(.semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                        .foregroundStyle(theme.accent)
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 6)
+                        .background(theme.accent.opacity(0.15), in: Capsule())
+                        .overlay(Capsule().stroke(theme.accent.opacity(0.35), lineWidth: 1))
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             VStack(alignment: .leading, spacing: 12) {
                 bullet("lock.fill", loc("Liste adresin, kullanıcı adın ve şifren yalnızca bu cihazda saklanır. Hiçbir sunucuya gönderilmez.",
@@ -369,17 +382,20 @@ struct AboutCard: View {
                                         "Movie and series details and images come from TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB."))
             }
 
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 8) {
-                    TurkishFlag(height: 16)
+            Divider().overlay(theme.textDim.opacity(0.3))
+
+            VStack(spacing: 6) {
+                HStack(spacing: 10) {
+                    TurkishFlag(height: 20)
                     Text(loc("Türkiye'de geliştirildi", "Made in Türkiye"))
-                        .font(.footnote.weight(.semibold))
+                        .font(.subheadline.weight(.semibold))
                         .foregroundStyle(theme.text)
                 }
                 Text("Barış Güreşçi")
-                    .font(.custom("SnellRoundhand-Bold", size: 28))
+                    .font(.custom("SnellRoundhand-Bold", size: 32))
                     .foregroundStyle(theme.accentGradient)
             }
+            .frame(maxWidth: .infinity)
         }
         .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
