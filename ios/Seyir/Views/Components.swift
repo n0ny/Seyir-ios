@@ -122,7 +122,7 @@ struct ChannelLogo: View {
     }
 
     private var initials: some View {
-        Text(String(channel.name.prefix(2)).uppercased(with: Locale(identifier: "tr_TR")))
+        Text(String(channel.name.prefix(2)).uppercased())
             .font(.system(size: size * 0.34, weight: .bold, design: .rounded))
             .foregroundStyle(theme.textDim)
     }

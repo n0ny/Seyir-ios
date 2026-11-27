@@ -80,22 +80,21 @@ enum M3UParser {
         return dict
     }
 
-    /// Tırnak dışındaki son virgülden sonrası kanal adıdır.
+    /// Öznitelikten sonra, tırnak dışındaki İLK virgülden sonrası kanal adıdır.
+    /// Adın içindeki virgüller korunur: "Big Buck Bunny (Blender, CC BY)".
     private static func displayName(of line: String) -> String {
         var inQuote = false
-        var lastComma: String.Index?
         var i = line.startIndex
         while i < line.endIndex {
             let c = line[i]
             if c == "\"" {
                 inQuote.toggle()
             } else if c == "," && !inQuote {
-                lastComma = i
+                return String(line[line.index(after: i)...]).trimmed
             }
             i = line.index(after: i)
         }
-        guard let comma = lastComma else { return "" }
-        return String(line[line.index(after: comma)...]).trimmed
+        return ""
     }
 
     private static func fallbackName(for url: String) -> String {
