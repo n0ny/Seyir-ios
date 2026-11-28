@@ -153,7 +153,13 @@ final class AnnouncementCenter: ObservableObject {
                 ? (a.isUpdate ? loc("Yeni sürüm hazır", "A new version is ready") : "")
                 : a.lines.prefix(4).map { "• " + $0 }.joined(separator: "\n")
             c.sound = .default
+            c.threadIdentifier = "seyir-duyuru"
             c.userInfo = ["duyuru": a.id, "link": a.link, "tur": a.type]
+            // Sağda küçük, basılı tutunca büyük görünen lacivert afiş
+            if let file = await AnnouncementCenter.bannerFile(a),
+               let att = try? UNNotificationAttachment(identifier: "afis", url: file, options: nil) {
+                c.attachments = [att]
+            }
             let req = UNNotificationRequest(identifier: "duyuru-" + a.id, content: c, trigger: nil)
             do {
                 try await UNUserNotificationCenter.current().add(req)
@@ -162,6 +168,74 @@ final class AnnouncementCenter: ObservableObject {
             } catch {}
         }
         d.set(Array(notified.suffix(200)), forKey: notifiedKey)
+    }
+}
+
+// MARK: - Bildirim afişi
+
+extension AnnouncementCenter {
+    /// Afişi çizip geçici PNG dosyası olarak verir (bildirim eki olarak taşınır)
+    nonisolated static func bannerFile(_ a: Announcement) async -> URL? {
+        let data: Data? = await MainActor.run {
+            let r = ImageRenderer(content: AnnouncementBanner(a: a).environment(\.theme, AppTheme.all[0]))
+            r.scale = 2
+            return r.uiImage?.pngData()
+        }
+        guard let data else { return nil }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("seyir-afis-\(a.id).png")
+        do { try data.write(to: url, options: .atomic) } catch { return nil }
+        return url
+    }
+}
+
+/// Lacivert, ışıklı, logolu afiş (2:1)
+struct AnnouncementBanner: View {
+    let a: Announcement
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            Color(red: 0x0B / 255, green: 0x12 / 255, blue: 0x30 / 255)
+            Circle().fill(Color(red: 0x1D / 255, green: 0x3B / 255, blue: 0x9C / 255).opacity(0.55))
+                .frame(width: 330, height: 330).offset(x: 380, y: -140)
+            Circle().fill(Color(red: 0x2D / 255, green: 0x6C / 255, blue: 0xF6 / 255).opacity(0.37))
+                .frame(width: 190, height: 190).offset(x: 360, y: 70)
+            Circle().fill(Color(red: 0x7F / 255, green: 0xA6 / 255, blue: 0xFF / 255).opacity(0.22))
+                .frame(width: 90, height: 90).offset(x: 330, y: 160)
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(spacing: 10) {
+                    EyeLogo(size: 44)
+                    (Text("Seyir ").foregroundColor(.white) + Text("IPTV").foregroundColor(Color(red: 0x7F / 255, green: 0xA6 / 255, blue: 1)))
+                        .font(.system(size: 22, weight: .heavy))
+                }
+                Text(a.isUpdate ? loc("YENİ SÜRÜM", "NEW VERSION") : loc("DUYURU", "NEWS"))
+                    .font(.system(size: 12, weight: .heavy))
+                    .tracking(1.4)
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
+                    .background(Color(red: 0x2D / 255, green: 0x6C / 255, blue: 0xF6 / 255), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    .padding(.top, 22)
+                Text(a.title)
+                    .font(.system(size: 31, weight: .heavy))
+                    .foregroundStyle(.white)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.7)
+                    .frame(maxWidth: 380, alignment: .leading)
+                    .padding(.top, 10)
+                if !a.lines.isEmpty {
+                    Text(a.lines.prefix(2).joined(separator: " · "))
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(Color(red: 0xB9 / 255, green: 0xC6 / 255, blue: 0xEA / 255))
+                        .lineLimit(1)
+                        .frame(maxWidth: 470, alignment: .leading)
+                        .padding(.top, 8)
+                }
+            }
+            .padding(.leading, 32)
+            .padding(.top, 26)
+        }
+        .frame(width: 512, height: 256)
+        .clipped()
     }
 }
 
