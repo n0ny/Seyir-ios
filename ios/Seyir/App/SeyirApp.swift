@@ -3,6 +3,7 @@ import AVFoundation
 
 @main
 struct SeyirApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
     @StateObject private var settings = AppSettings()
     @StateObject private var store = AppStore()
     @StateObject private var lock = LockManager()
@@ -105,6 +106,9 @@ struct MainTabs: View {
             if UserDefaults.standard.object(forKey: "uiTab") != nil {
                 settings.tab = UserDefaults.standard.integer(forKey: "uiTab")
             }
+        }
+        .onReceive(NotificationRouter.shared.$openChannel) { t in
+            if t != nil { settings.tab = 0 }
         }
         .task(id: epgKey) {
             guard !store.channels.isEmpty else { return }

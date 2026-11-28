@@ -93,13 +93,13 @@ struct LiveView: View {
                 .environment(\.theme, theme)
         }
         .sheet(isPresented: $showGuide) {
-            GuideView(channels: list) { ch in play(list, ch) }
+            GuideView(channels: list, onPlay: { ch in play(list, ch) }, onReplay: { req in playing = req })
                 .environmentObject(epg)
                 .environmentObject(store)
                 .environment(\.theme, theme)
         }
         .sheet(item: $scheduleFor) { ch in
-            EPGScheduleSheet(channel: ch) { play(list, ch) }
+            EPGScheduleSheet(channel: ch, onPlay: { play(list, ch) }, onReplay: { req in playing = req })
                 .environmentObject(epg)
                 .environmentObject(store)
                 .environment(\.theme, theme)
@@ -116,6 +116,19 @@ struct LiveView: View {
         .pinSheet($pinRequest, lock: lock, theme: theme)
         .paywall($showPaywall, pro: pro, theme: theme)
         .onAppear { resumeLastChannel() }
+        .onReceive(NotificationRouter.shared.$openChannel) { target in
+            // Hatırlatıcı bildirimine dokunuldu: o kanalı aç
+            guard let t = target else { return }
+            NotificationRouter.shared.openChannel = nil
+            if store.activeId != t.playlistId, let p = store.playlists.first(where: { $0.id == t.playlistId }) {
+                store.select(p)
+            }
+            LiveView.didResume = true
+            if let ch = store.channels.first(where: { $0.key == t.channelKey }) {
+                playing = nil
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { play(store.channels, ch) }
+            }
+        }
         .onChange(of: store.channels.count) { _ in resumeLastChannel() }
         .onChange(of: lock.sessionUnlocked) { _ in leaveLockedIfNeeded() }
         .onChange(of: lock.unlockedUntil) { _ in leaveLockedIfNeeded() }
@@ -533,10 +546,18 @@ struct ChannelRow: View {
                 }
             }
             VStack(alignment: .leading, spacing: 3) {
-                Text(channel.name)
-                    .font(.body.weight(.semibold))
-                    .foregroundStyle(theme.text)
-                    .lineLimit(1)
+                HStack(spacing: 5) {
+                    Text(channel.name)
+                        .font(.body.weight(.semibold))
+                        .foregroundStyle(theme.text)
+                        .lineLimit(1)
+                    if channel.archiveDays != nil {
+                        Image(systemName: "clock.arrow.circlepath")
+                            .font(.caption2.weight(.bold))
+                            .foregroundStyle(theme.accent)
+                            .accessibilityLabel(loc("Tekrar izlenebilir", "Replay available"))
+                    }
+                }
                 if let p = now {
                     HStack(spacing: 4) {
                         Text(clockText(p.start))

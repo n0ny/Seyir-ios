@@ -4,6 +4,31 @@ import AVFoundation
 import MediaPlayer
 import MobileVLCKit
 
+/// Görüntü oranı
+enum AspectMode: String, CaseIterable {
+    case fit, fill, stretch, r169, r43
+
+    var label: String {
+        switch self {
+        case .fit: return loc("Sığdır", "Fit")
+        case .fill: return loc("Ekranı doldur", "Fill screen")
+        case .stretch: return loc("Uzat", "Stretch")
+        case .r169: return "16:9"
+        case .r43: return "4:3"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .fit: return "rectangle.arrowtriangle.2.inward"
+        case .fill: return "rectangle.arrowtriangle.2.outward"
+        case .stretch: return "arrow.left.and.right.square"
+        case .r169: return "rectangle.ratio.16.to.9"
+        case .r43: return "rectangle.ratio.4.to.3"
+        }
+    }
+}
+
 struct TrackOption: Identifiable, Hashable {
     let id: Int32
     let name: String
@@ -39,6 +64,8 @@ final class PlayerModel: ObservableObject {
     @Published private(set) var currentSubtitle: Int32 = -1
     /// Ses güçlendirici: 0 kapalı, 1-2-3 seviye (cihazda saklanır)
     @Published private(set) var boost: Int = min(max((UserDefaults.standard.object(forKey: "boost_default") as? Int) ?? 1, 0), 3)
+    /// Görüntü oranı (cihazda saklanır)
+    @Published private(set) var aspect: AspectMode = AspectMode(rawValue: UserDefaults.standard.string(forKey: "aspect_mode") ?? "") ?? .fit
     /// Canlıda bir önceki kanal (geri dön düğmesi)
     @Published private(set) var previousIndex: Int?
     /// Film/bölüm: saniye
@@ -59,6 +86,7 @@ final class PlayerModel: ObservableObject {
     private var boostApplied = false
     private var pendingStart: Double
     private var sleepEnd: Date?
+    private var viewSize: CGSize = .zero
     // Arka plan
     private var observers: [NSObjectProtocol] = []
     private var remoteTargets: [(MPRemoteCommand, Any)] = []
@@ -296,6 +324,47 @@ final class PlayerModel: ObservableObject {
         currentSubtitle = id
     }
 
+    // MARK: - Görüntü oranı
+
+    func cycleAspect() {
+        let all = AspectMode.allCases
+        let i = all.firstIndex(of: aspect) ?? 0
+        setAspect(all[(i + 1) % all.count])
+    }
+
+    func setAspect(_ m: AspectMode) {
+        aspect = m
+        UserDefaults.standard.set(m.rawValue, forKey: "aspect_mode")
+        applyAspect()
+    }
+
+    /// Görüntü alanının boyutu (doldur/uzat için ekran oranı)
+    func setViewSize(_ s: CGSize) {
+        guard s.width > 1, s.height > 1, s != viewSize else { return }
+        viewSize = s
+        if aspect == .fill || aspect == .stretch { applyAspect() }
+    }
+
+    private func applyAspect() {
+        let screen = viewSize.width > 1 ? "\(Int(viewSize.width.rounded())):\(Int(viewSize.height.rounded()))" : "16:9"
+        var crop = ""
+        var ratio = ""
+        switch aspect {
+        case .fit: break
+        case .fill: crop = screen
+        case .stretch: ratio = screen
+        case .r169: ratio = "16:9"
+        case .r43: ratio = "4:3"
+        }
+        // VLC değeri kopyalar; boş metin = varsayılan
+        let c = strdup(crop)!
+        player.videoCropGeometry = c
+        free(c)
+        let r = strdup(ratio)!
+        player.videoAspectRatio = r
+        free(r)
+    }
+
     // MARK: - Uyku zamanlayıcısı
 
     func setSleep(minutes: Int?) {
@@ -383,6 +452,7 @@ final class PlayerModel: ObservableObject {
         pendingStart = 0
         player.media = media
         player.play()
+        if aspect != .fit { applyAspect() }
         updateNowPlaying()
     }
 

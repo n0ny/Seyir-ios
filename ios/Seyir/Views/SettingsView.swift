@@ -504,6 +504,20 @@ struct SettingsView: View {
                 .tint(theme.accent)
                 .listRowBackground(theme.surface)
 
+                NavigationLink {
+                    RemindersView()
+                } label: {
+                    HStack {
+                        Label(loc("Hatırlatıcılarım", "My reminders"), systemImage: "bell")
+                            .foregroundStyle(theme.text)
+                        Spacer()
+                        Text(formatCount(ReminderStore.shared.items.count))
+                            .font(.subheadline.monospacedDigit())
+                            .foregroundStyle(theme.textDim)
+                    }
+                }
+                .listRowBackground(theme.surface)
+
                 Button {
                     epg.ensure(playlist: store.active, url: store.epgURL, channels: store.channels, force: true)
                 } label: {
@@ -825,5 +839,65 @@ struct GroupLockView: View {
                 }
             }
         })
+    }
+}
+
+// MARK: - Hatırlatıcılar
+
+@MainActor
+struct RemindersView: View {
+    @ObservedObject private var reminders = ReminderStore.shared
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        ZStack {
+            theme.background.ignoresSafeArea()
+            if reminders.items.isEmpty {
+                VStack(spacing: 12) {
+                    Image(systemName: "bell")
+                        .font(.system(size: 40, weight: .light))
+                        .foregroundStyle(theme.accent)
+                    Text(loc("Hatırlatıcı yok", "No reminders"))
+                        .font(.headline)
+                        .foregroundStyle(theme.text)
+                    Text(loc("Yayın akışında bir programın yanındaki zile bas; başlamadan 5 dakika önce bildirim gelir.",
+                             "Tap the bell next to a program in the guide; you'll be notified 5 minutes before it starts."))
+                        .font(.subheadline)
+                        .foregroundStyle(theme.textDim)
+                        .multilineTextAlignment(.center)
+                }
+                .padding(32)
+            } else {
+                List {
+                    ForEach(reminders.items) { r in
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(r.title)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(theme.text)
+                            Text("\(r.channelName) · \(dayClock(r.start))")
+                                .font(.caption)
+                                .foregroundStyle(theme.textDim)
+                        }
+                        .listRowBackground(theme.surface)
+                        .swipeActions {
+                            Button(role: .destructive) { reminders.remove(r) } label: {
+                                Label(loc("Sil", "Delete"), systemImage: "trash")
+                            }
+                        }
+                    }
+                }
+                .scrollContentBackground(.hidden)
+            }
+        }
+        .navigationTitle(loc("Hatırlatıcılarım", "My reminders"))
+        .navigationBarTitleDisplayMode(.inline)
+        .onAppear { reminders.prune() }
+    }
+
+    private func dayClock(_ t: Double) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: Lang.current == "en" ? "en_GB" : "tr_TR")
+        f.dateFormat = "d MMM EEE HH:mm"
+        return f.string(from: Date(timeIntervalSince1970: t))
     }
 }

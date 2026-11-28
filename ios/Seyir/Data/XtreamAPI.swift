@@ -123,7 +123,8 @@ struct XtreamAPI {
         if let e = jstr(info["exp_date"]), let t = Double(e), t > 0 {
             expiry = Date(timeIntervalSince1970: t)
         }
-        return AccountInfo(status: status, expiry: expiry)
+        let tz = (root["server_info"] as? [String: Any]).flatMap { jstr($0["timezone"]) }
+        return AccountInfo(status: status, expiry: expiry, timezone: tz)
     }
 
     /// Canlı kanallar, kategorilerin sunucudaki sırasıyla.
@@ -159,7 +160,8 @@ struct XtreamAPI {
                 group: names[catId] ?? "",
                 logo: jstr(s["stream_icon"]),
                 url: streamURL(id: sid, ext: ext),
-                epgId: jstr(s["epg_channel_id"])
+                epgId: jstr(s["epg_channel_id"]),
+                archiveDays: jstr(s["tv_archive"]) == "1" ? max(Int(jstr(s["tv_archive_duration"]) ?? "") ?? 1, 1) : nil
             )
             if names[catId] != nil {
                 buckets[catId, default: []].append(ch)
@@ -357,6 +359,17 @@ struct XtreamAPI {
 
     func streamURL(id: String, ext: String = "ts") -> String {
         fileURL(kind: "live", id: id, ext: ext)
+    }
+
+    /// Tekrar izle adresi: /timeshift/kullanıcı/şifre/dakika/YYYY-MM-DD:HH-mm/kanal.ts (sunucu saatiyle)
+    func catchupURL(streamId: String, start: Date, minutes: Int, timeZone: TimeZone) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = timeZone
+        f.dateFormat = "yyyy-MM-dd:HH-mm"
+        let u = username.addingPercentEncoding(withAllowedCharacters: XtreamAPI.pathAllowed) ?? username
+        let p = password.addingPercentEncoding(withAllowedCharacters: XtreamAPI.pathAllowed) ?? password
+        return "\(server)/timeshift/\(u)/\(p)/\(minutes)/\(f.string(from: start))/\(streamId).ts"
     }
 
     /// kind: "live", "movie" ya da "series"

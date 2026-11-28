@@ -46,6 +46,14 @@ struct PlayerScreen: View {
     @State private var boostToast: Int?
     @State private var toastWork: DispatchWorkItem?
     @State private var scheduleFor: Channel?
+    // Parmak hareketleri
+    private enum DragMode { case none, brightness, volume, horizontal, down }
+    @State private var dragMode: DragMode = .none
+    @State private var dragStart: CGFloat = 0
+    @State private var levelHUD: (icon: String, value: Double)?
+    @State private var infoToast: (icon: String, text: String)?
+    @State private var hudWork: DispatchWorkItem?
+    @State private var originalBrightness: CGFloat?
     /// iPad dikeyde: listeyi gizleyip görüntüyü büyüt
     @State private var padFull = false
     private let isPad = UIDevice.current.userInterfaceIdiom == .pad
@@ -73,7 +81,8 @@ struct PlayerScreen: View {
                     playerArea(compact: split,
                                insets: split ? EdgeInsets() : EdgeInsets(top: insets.top, leading: insets.leading,
                                                                          bottom: insets.bottom, trailing: insets.trailing),
-                               landscape: landscape)
+                               landscape: landscape,
+                               size: CGSize(width: fullW, height: videoH))
                         .frame(width: fullW, height: videoH)
                         .clipped()
                     if split {
@@ -136,13 +145,16 @@ struct PlayerScreen: View {
         .background(Color.black.ignoresSafeArea())
         .statusBarHidden(true)
         .persistentSystemOverlays(.hidden)
+        .background(SystemVolumeHost().frame(width: 1, height: 1).opacity(0.01))
         .onAppear {
+            originalBrightness = UIScreen.main.brightness
             UIApplication.shared.isIdleTimerDisabled = true
             model.start()
             if model.isLive, let ch = model.current { store.markWatched(ch) }
             scheduleHide()
         }
         .onDisappear {
+            if let b = originalBrightness { UIScreen.main.brightness = b }
             UIApplication.shared.isIdleTimerDisabled = false
             hideWork?.cancel()
             saveProgress()
@@ -208,7 +220,7 @@ struct PlayerScreen: View {
 
     // MARK: - Görüntü alanı
 
-    private func playerArea(compact: Bool, insets: EdgeInsets, landscape: Bool) -> some View {
+    private func playerArea(compact: Bool, insets: EdgeInsets, landscape: Bool, size: CGSize) -> some View {
         ZStack {
             Color.black
             VLCVideoSurface(player: model.player)
@@ -241,26 +253,172 @@ struct PlayerScreen: View {
                     .transition(.opacity.combined(with: .scale(scale: 0.9)))
                     .allowsHitTesting(false)
             }
+
+            if let hud = levelHUD {
+                levelHUDView(hud.icon, hud.value)
+                    .transition(.opacity)
+                    .allowsHitTesting(false)
+            }
+
+            if let t = infoToast {
+                infoToastView(t.icon, t.text)
+                    .transition(.opacity.combined(with: .scale(scale: 0.9)))
+                    .allowsHitTesting(false)
+            }
         }
         .contentShape(Rectangle())
+        .background(
+            GeometryReader { g in
+                Color.clear
+                    .onAppear { model.setViewSize(g.size) }
+                    .onChange(of: g.size) { model.setViewSize($0) }
+            }
+        )
+        .onTapGesture(count: 2, coordinateSpace: .local) { loc in
+            doubleTap(at: loc, width: size.width)
+        }
         .onTapGesture {
             withAnimation(.easeInOut(duration: 0.2)) { showControls.toggle() }
             if showControls { scheduleHide() }
         }
         .gesture(
-            DragGesture(minimumDistance: 40)
-                .onEnded { v in
-                    let w = v.translation.width
-                    let h = v.translation.height
-                    if model.isLive && abs(w) > abs(h) * 1.5 && abs(w) > 80 {
-                        // Sola kaydır: sonraki kanal, sağa: önceki
-                        if w < 0 { model.next() } else { model.previous() }
-                        flashControls()
-                    } else if h > 140 && abs(h) > abs(w) * 1.5 {
-                        close()
+            DragGesture(minimumDistance: 12)
+                .onChanged { v in dragChanged(v, size: size) }
+                .onEnded { v in dragEnded(v) }
+        )
+        .simultaneousGesture(
+            MagnificationGesture()
+                .onEnded { scale in
+                    // İki parmakla aç: ekranı doldur, kapat: sığdır
+                    if scale > 1.15 && model.aspect != .fill {
+                        model.setAspect(.fill)
+                        showInfo(model.aspect.icon, model.aspect.label)
+                    } else if scale < 0.87 && model.aspect != .fit {
+                        model.setAspect(.fit)
+                        showInfo(model.aspect.icon, model.aspect.label)
                     }
                 }
         )
+    }
+
+    // MARK: - Parmak hareketleri
+
+    /// Solda yukarı/aşağı: parlaklık, sağda: ses, ortada aşağı: kapat; yatay: kanal değiştir (canlı)
+    private func dragChanged(_ v: DragGesture.Value, size: CGSize) {
+        let w = v.translation.width
+        let h = v.translation.height
+        if dragMode == .none {
+            if abs(h) > abs(w) {
+                let x = v.startLocation.x
+                if x < size.width * 0.33 {
+                    dragMode = .brightness
+                    dragStart = UIScreen.main.brightness
+                } else if x > size.width * 0.67 {
+                    dragMode = .volume
+                    dragStart = CGFloat(SystemVolume.shared.current)
+                } else {
+                    dragMode = .down
+                }
+            } else {
+                dragMode = .horizontal
+            }
+        }
+        let span = max(size.height * 0.75, 200)
+        switch dragMode {
+        case .brightness:
+            let value = min(max(dragStart - h / span, 0), 1)
+            UIScreen.main.brightness = value
+            showLevel("sun.max.fill", Double(value))
+        case .volume:
+            let value = min(max(dragStart - h / span, 0), 1)
+            SystemVolume.shared.set(Float(value))
+            showLevel(value == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill", Double(value))
+        default:
+            break
+        }
+    }
+
+    private func dragEnded(_ v: DragGesture.Value) {
+        let w = v.translation.width
+        let h = v.translation.height
+        switch dragMode {
+        case .horizontal:
+            if model.isLive && abs(w) > 80 {
+                // Sola kaydır: sonraki kanal, sağa: önceki
+                if w < 0 { model.next() } else { model.previous() }
+                flashControls()
+            }
+        case .down:
+            if h > 140 { close() }
+        default:
+            break
+        }
+        dragMode = .none
+    }
+
+    /// Film: solda −10 sn, sağda +10 sn. Canlı: sığdır ⇄ doldur.
+    private func doubleTap(at loc: CGPoint, width: CGFloat) {
+        if model.isLive {
+            model.setAspect(model.aspect == .fill ? .fit : .fill)
+            showInfo(model.aspect.icon, model.aspect.label)
+        } else if loc.x < width / 2 {
+            model.jump(-10)
+            showInfo("gobackward.10", loc("10 sn geri", "Back 10 s"))
+        } else {
+            model.jump(10)
+            showInfo("goforward.10", loc("10 sn ileri", "Forward 10 s"))
+        }
+    }
+
+    private func showLevel(_ icon: String, _ value: Double) {
+        hudWork?.cancel()
+        levelHUD = (icon, value)
+        let work = DispatchWorkItem { withAnimation(.easeOut(duration: 0.3)) { levelHUD = nil } }
+        hudWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.9, execute: work)
+    }
+
+    private func showInfo(_ icon: String, _ text: String) {
+        toastWork?.cancel()
+        withAnimation(.easeOut(duration: 0.2)) {
+            boostToast = nil
+            infoToast = (icon, text)
+        }
+        let work = DispatchWorkItem { withAnimation(.easeIn(duration: 0.25)) { infoToast = nil } }
+        toastWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2, execute: work)
+    }
+
+    private func levelHUDView(_ icon: String, _ value: Double) -> some View {
+        HStack(spacing: 12) {
+            Image(systemName: icon)
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 24)
+            ThinProgress(value: value, tint: theme.accent, track: Color.white.opacity(0.25), height: 6)
+                .frame(width: 140)
+            Text("\(Int((value * 100).rounded()))")
+                .font(.subheadline.weight(.bold).monospacedDigit())
+                .foregroundStyle(.white)
+                .frame(width: 34, alignment: .trailing)
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 12)
+        .background(Color.black.opacity(0.7), in: Capsule())
+    }
+
+    private func infoToastView(_ icon: String, _ text: String) -> some View {
+        VStack(spacing: 8) {
+            Image(systemName: icon)
+                .font(.system(size: 26, weight: .semibold))
+                .foregroundStyle(theme.accentGradient)
+            Text(text)
+                .font(.headline)
+                .foregroundStyle(.white)
+        }
+        .padding(.horizontal, 22)
+        .padding(.vertical, 16)
+        .background(Color.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
     }
 
     // MARK: - Denetimler
@@ -433,6 +591,11 @@ struct PlayerScreen: View {
                         flashControls()
                     }
                 }
+                roundButton(model.aspect.icon, size: size, label: loc("Görüntü oranı", "Aspect ratio")) {
+                    model.cycleAspect()
+                    showInfo(model.aspect.icon, model.aspect.label)
+                    scheduleHide()
+                }
                 sleepButton(size: size)
                 boostButton(size: size)
                 roundButton("captions.bubble", size: size, label: loc("Ses ve altyazı", "Audio and subtitles")) {
@@ -578,7 +741,10 @@ struct PlayerScreen: View {
 
     private func showBoostToast(_ level: Int) {
         toastWork?.cancel()
-        withAnimation(.easeOut(duration: 0.2)) { boostToast = level }
+        withAnimation(.easeOut(duration: 0.2)) {
+            infoToast = nil
+            boostToast = level
+        }
         let work = DispatchWorkItem {
             withAnimation(.easeIn(duration: 0.25)) { boostToast = nil }
         }

@@ -29,8 +29,12 @@ struct Channel: Codable, Identifiable, Hashable {
     var epgId: String?
     /// Arama anahtarı (Türkçe karakter duyarsız), bir kez hesaplanır.
     var sk: String
+    /// Tekrar izle (Xtream tv_archive): kaç gün geriye
+    var archiveDays: Int?
 
-    init(id: String, key: String, name: String, group: String, logo: String?, url: String, epgId: String?) {
+    init(id: String, key: String, name: String, group: String, logo: String?, url: String, epgId: String?,
+         archiveDays: Int? = nil) {
+        self.archiveDays = archiveDays
         self.id = id
         self.key = key
         self.name = name
@@ -56,6 +60,8 @@ struct Channel: Codable, Identifiable, Hashable {
 struct AccountInfo: Codable, Equatable {
     var status: String?
     var expiry: Date?
+    /// Sunucunun saat dilimi (tekrar izle adresi için)
+    var timezone: String?
 }
 
 /// Film (Xtream VOD ya da M3U'daki film adresi).

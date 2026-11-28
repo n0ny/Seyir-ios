@@ -203,6 +203,24 @@ final class AppStore: ObservableObject {
         recents.compactMap { byKey[$0] }
     }
 
+    // MARK: - Tekrar izle
+
+    /// Geçmiş (ya da başlamış) bir programı baştan izlemek için oynatma isteği; desteklenmiyorsa nil.
+    func catchup(_ ch: Channel, _ p: EPGProgram) -> PlayRequest? {
+        guard let pl = active, pl.kind == .xtream, ch.key.hasPrefix("x"),
+              let days = ch.archiveDays, days > 0 else { return nil }
+        let now = Date().timeIntervalSince1970
+        guard p.start < now - 60, p.start > now - Double(days) * 86400 else { return nil }
+        let sid = String(ch.key.dropFirst())
+        let tz = account?.timezone.flatMap { TimeZone(identifier: $0) } ?? .current
+        let minutes = max(Int(ceil((p.end - p.start) / 60)), 1)
+        let url = XtreamAPI(pl).catchupURL(streamId: sid, start: Date(timeIntervalSince1970: p.start),
+                                          minutes: minutes, timeZone: tz)
+        let item = Channel(id: "cu-\(sid)-\(Int(p.start))", key: "cu:\(sid):\(Int(p.start))", name: p.title,
+                           group: ch.name + " · " + loc("Tekrar izle", "Replay"), logo: ch.logo, url: url, epgId: nil)
+        return PlayRequest(list: [item], index: 0, isLive: false, startAt: 0, seriesId: nil)
+    }
+
     // MARK: - Kaldığın yer
 
     func progress(for key: String) -> WatchProgress? { progress[key] }

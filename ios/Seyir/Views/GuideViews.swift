@@ -37,13 +37,17 @@ struct ThinProgress: View {
 struct EPGScheduleSheet: View {
     let channel: Channel
     var onPlay: (() -> Void)?
+    /// Tekrar izle: verilirse geçmiş programlarda "Tekrar izle" çıkar
+    var onReplay: ((PlayRequest) -> Void)? = nil
 
     @EnvironmentObject private var epg: EPGStore
     @EnvironmentObject private var store: AppStore
+    @ObservedObject private var reminders = ReminderStore.shared
     @Environment(\.theme) private var theme
     @Environment(\.dismiss) private var dismiss
     @State private var expanded: String?
     @State private var loadingShort = false
+    @State private var message: String?
 
     var body: some View {
         NavigationStack {
@@ -103,6 +107,20 @@ struct EPGScheduleSheet: View {
                     }
                 }
             }
+            .overlay(alignment: .bottom) {
+                if let message {
+                    Text(message)
+                        .font(.footnote.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 10)
+                        .background(Color.black.opacity(0.8), in: Capsule())
+                        .padding(.bottom, 24)
+                        .padding(.horizontal, 20)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
             .navigationTitle(channel.name)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -154,59 +172,100 @@ struct EPGScheduleSheet: View {
         let now = Date().timeIntervalSince1970
         let isNow = p.start <= now && p.end > now
         let isPast = p.end <= now
-        return Button {
-            withAnimation(.easeInOut(duration: 0.2)) { expanded = expanded == p.id ? nil : p.id }
-        } label: {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    Text(clockText(p.start))
-                        .font(.subheadline.weight(.bold).monospacedDigit())
-                        .foregroundStyle(isNow ? theme.accent : theme.textDim)
-                        .frame(width: 50, alignment: .leading)
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack(spacing: 6) {
-                            if isNow {
-                                Text(loc("ŞİMDİ", "NOW"))
-                                    .font(.caption2.weight(.heavy))
-                                    .foregroundStyle(.white)
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 2)
-                                    .background(theme.accentGradient, in: Capsule())
-                            }
-                            Text(p.title)
-                                .font(.subheadline.weight(isNow ? .bold : .semibold))
-                                .foregroundStyle(theme.text)
-                                .multilineTextAlignment(.leading)
-                        }
-                        Text("\(clockText(p.start)) – \(clockText(p.end)) · \(formatDuration(p.end - p.start))")
-                            .font(.caption)
-                            .foregroundStyle(theme.textDim)
+        let replay = onReplay != nil ? store.catchup(channel, p) : nil
+        let reminded = reminders.has(playlistId: store.activeId, channel: channel, program: p)
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Text(clockText(p.start))
+                    .font(.subheadline.weight(.bold).monospacedDigit())
+                    .foregroundStyle(isNow ? theme.accent : theme.textDim)
+                    .frame(width: 50, alignment: .leading)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
                         if isNow {
-                            ThinProgress(value: programProgress(p), tint: theme.accent, track: theme.textDim.opacity(0.2))
-                                .padding(.top, 2)
+                            Text(loc("ŞİMDİ", "NOW"))
+                                .font(.caption2.weight(.heavy))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(theme.accentGradient, in: Capsule())
                         }
-                        if expanded == p.id, let d = p.desc {
-                            Text(d)
-                                .font(.footnote)
-                                .foregroundStyle(theme.text.opacity(0.85))
-                                .fixedSize(horizontal: false, vertical: true)
-                                .padding(.top, 2)
-                        }
+                        Text(p.title)
+                            .font(.subheadline.weight(isNow ? .bold : .semibold))
+                            .foregroundStyle(theme.text)
+                            .multilineTextAlignment(.leading)
                     }
-                    Spacer(minLength: 0)
-                    if p.desc != nil {
-                        Image(systemName: expanded == p.id ? "chevron.up" : "chevron.down")
-                            .font(.caption.weight(.bold))
-                            .foregroundStyle(theme.textDim)
+                    Text("\(clockText(p.start)) – \(clockText(p.end)) · \(formatDuration(p.end - p.start))")
+                        .font(.caption)
+                        .foregroundStyle(theme.textDim)
+                    if isNow {
+                        ThinProgress(value: programProgress(p), tint: theme.accent, track: theme.textDim.opacity(0.2))
+                            .padding(.top, 2)
+                    }
+                    if expanded == p.id, let d = p.desc {
+                        Text(d)
+                            .font(.footnote)
+                            .foregroundStyle(theme.text.opacity(0.85))
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(.top, 2)
+                    }
+                    if let req = replay {
+                        Button {
+                            dismiss()
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { onReplay?(req) }
+                        } label: {
+                            Label(isNow ? loc("Baştan izle", "Watch from start") : loc("Tekrar izle", "Watch replay"),
+                                  systemImage: "gobackward")
+                                .font(.caption.weight(.bold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .background(theme.accentGradient, in: Capsule())
+                        }
+                        .buttonStyle(.borderless)
+                        .padding(.top, 4)
                     }
                 }
+                Spacer(minLength: 0)
+                if !isPast && !isNow {
+                    Button {
+                        Task {
+                            let msg = await reminders.toggle(playlistId: store.activeId, channel: channel, program: p)
+                            showMessage(msg)
+                        }
+                    } label: {
+                        Image(systemName: reminded ? "bell.fill" : "bell")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(reminded ? Color.orange : theme.textDim)
+                            .frame(width: 36, height: 36)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel(reminded ? loc("Hatırlatıcıyı kaldır", "Remove reminder") : loc("Başlayınca haber ver", "Remind me"))
+                }
+                if p.desc != nil {
+                    Image(systemName: expanded == p.id ? "chevron.up" : "chevron.down")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(theme.textDim)
+                }
             }
-            .padding(12)
-            .background(isNow ? theme.accent.opacity(0.12) : theme.surface,
-                        in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .opacity(isPast ? 0.55 : 1)
         }
-        .buttonStyle(.plain)
+        .padding(12)
+        .background(isNow ? theme.accent.opacity(0.12) : theme.surface,
+                    in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .opacity(isPast && replay == nil ? 0.55 : 1)
+        .contentShape(Rectangle())
+        .onTapGesture {
+            withAnimation(.easeInOut(duration: 0.2)) { expanded = expanded == p.id ? nil : p.id }
+        }
+    }
+
+    private func showMessage(_ text: String?) {
+        guard let text else { return }
+        withAnimation { message = text }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.6) {
+            withAnimation { if message == text { message = nil } }
+        }
     }
 }
 
@@ -216,6 +275,7 @@ struct EPGScheduleSheet: View {
 struct GuideView: View {
     let channels: [Channel]
     let onPlay: (Channel) -> Void
+    var onReplay: ((PlayRequest) -> Void)? = nil
 
     @EnvironmentObject private var epg: EPGStore
     @EnvironmentObject private var store: AppStore
@@ -282,10 +342,15 @@ struct GuideView: View {
         }
         .preferredColorScheme(theme.isDark ? .dark : .light)
         .sheet(item: $scheduleFor) { ch in
-            EPGScheduleSheet(channel: ch) {
+            EPGScheduleSheet(channel: ch, onPlay: {
                 dismiss()
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { onPlay(ch) }
-            }
+            }, onReplay: onReplay.map { cb -> (PlayRequest) -> Void in
+                { req in
+                    dismiss()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { cb(req) }
+                }
+            })
             .environmentObject(epg)
             .environmentObject(store)
             .environment(\.theme, theme)
