@@ -94,6 +94,8 @@ final class PlayerModel: ObservableObject {
     private var pausedByBackground = false
     private var wasActiveBeforeBackground = false
     private var inBackground = false
+    /// Resim içinde resim / AirPlay sırasında VLC beklemede
+    private(set) var handoffActive = false
 
     init(request: PlayRequest) {
         self.list = request.list
@@ -324,6 +326,50 @@ final class PlayerModel: ObservableObject {
         currentSubtitle = id
     }
 
+    // MARK: - Apple oynatıcısına devir (resim içinde resim, AirPlay)
+
+    /// AVPlayer'ın açabileceği adres: Xtream canlıda .ts → .m3u8 (HLS); mkv/avi gibi biçimler desteklenmez.
+    func avURL() -> URL? {
+        guard let ch = current else { return nil }
+        var s = ch.url
+        let lower = s.lowercased()
+        if isLive {
+            if lower.contains("/live/") && lower.hasSuffix(".ts") {
+                s = String(s.dropLast(3)) + ".m3u8"
+            } else if lower.hasSuffix(".ts") {
+                return nil
+            }
+        } else {
+            let path = (URL(string: s)?.path ?? lower).lowercased()
+            let ext = (path as NSString).pathExtension
+            if ["mkv", "avi", "wmv", "flv", "webm", "mpg", "mpeg", "ts"].contains(ext) {
+                // Xtream film/dizi adresleri genelde mp4'e de cevap vermez; bunlar desteklenmez
+                return nil
+            }
+        }
+        return URL(string: s)
+    }
+
+    func suspendForHandoff() {
+        handoffActive = true
+        if isLive { player.stop() } else { player.pause() }
+        buffering = false
+        errorText = nil
+    }
+
+    func resumeAfterHandoff(at seconds: Double?) {
+        handoffActive = false
+        if !isLive, let t = seconds, t > 1 { pendingStart = t }
+        if let ch = current { open(ch) }
+    }
+
+    /// Küçük pencere kullanıcı tarafından kapatıldı: duraklatılmış say
+    func handoffStoppedByUser() {
+        handoffActive = false
+        paused = true
+        buffering = false
+    }
+
     // MARK: - Görüntü oranı
 
     func cycleAspect() {
@@ -467,6 +513,10 @@ final class PlayerModel: ObservableObject {
             if left != sleepRemaining { sleepRemaining = left }
         }
         if sleepFired { return }
+        if handoffActive {
+            if buffering { buffering = false }
+            return
+        }
         if player.isPlaying {
             everPlayed = true
             reconnects = 0

@@ -29,6 +29,7 @@ struct PlayerScreen: View {
     @Environment(\.theme) private var theme
 
     @StateObject private var model: PlayerModel
+    @StateObject private var handoff = AVHandoff()
     @State private var showControls = true
     @State private var hideWork: DispatchWorkItem?
     @State private var showTracks = false
@@ -149,12 +150,15 @@ struct PlayerScreen: View {
         .onAppear {
             originalBrightness = UIScreen.main.brightness
             UIApplication.shared.isIdleTimerDisabled = true
+            handoff.model = model
+            handoff.observeRoutes()
             model.start()
             if model.isLive, let ch = model.current { store.markWatched(ch) }
             scheduleHide()
         }
         .onDisappear {
             if let b = originalBrightness { UIScreen.main.brightness = b }
+            handoff.stopAll()
             UIApplication.shared.isIdleTimerDisabled = false
             hideWork?.cancel()
             saveProgress()
@@ -169,6 +173,12 @@ struct PlayerScreen: View {
         }
         .onChange(of: Int(model.position) / 5) { _ in
             saveProgress()
+        }
+        .onChange(of: handoff.message) { m in
+            if let m {
+                showInfo("info.circle", m)
+                handoff.message = nil
+            }
         }
         .onChange(of: model.sleepFired) { fired in
             if fired { close() }
@@ -223,7 +233,13 @@ struct PlayerScreen: View {
     private func playerArea(compact: Bool, insets: EdgeInsets, landscape: Bool, size: CGSize) -> some View {
         ZStack {
             Color.black
+            AVLayerHost(handoff: handoff)
             VLCVideoSurface(player: model.player)
+                .opacity(handoff.mode == .none ? 1 : 0)
+
+            if handoff.mode != .none {
+                handoffOverlay
+            }
 
             if model.buffering && model.errorText == nil {
                 ProgressView()
@@ -299,6 +315,38 @@ struct PlayerScreen: View {
                     }
                 }
         )
+    }
+
+    /// Resim içinde resim / AirPlay sırasında görüntü alanında bilgi
+    private var handoffOverlay: some View {
+        VStack(spacing: 12) {
+            Image(systemName: handoff.mode == .pip ? "pip" : "airplayvideo")
+                .font(.system(size: 36, weight: .semibold))
+                .foregroundStyle(theme.accentGradient)
+            Text(handoff.mode == .pip ? loc("Resim içinde resim açık", "Playing in Picture in Picture")
+                                      : loc("AirPlay ile TV'de oynatılıyor", "Playing on TV via AirPlay"))
+                .font(.headline)
+                .foregroundStyle(.white)
+            if handoff.mode == .pip {
+                Button {
+                    handoff.togglePiP()
+                } label: {
+                    Text(loc("Buraya geri al", "Bring it back here"))
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 9)
+                        .background(theme.accentGradient, in: Capsule())
+                }
+                .buttonStyle(.plain)
+            } else {
+                Text(loc("Telefonda izlemek için AirPlay düğmesinden iPhone'u seç.", "To watch on the phone, pick iPhone in the AirPlay menu."))
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.75))
+                    .multilineTextAlignment(.center)
+            }
+        }
+        .padding(24)
     }
 
     // MARK: - Parmak hareketleri
@@ -454,7 +502,9 @@ struct PlayerScreen: View {
             roundButton("chevron.down", size: size, label: loc("Kapat", "Close")) { close() }
 
             if let ch = model.current {
-                ChannelLogo(channel: ch, size: compact ? 32 : 38)
+                if !compact {
+                    ChannelLogo(channel: ch, size: 38)
+                }
                 Button {
                     if model.isLive {
                         hideWork?.cancel()
@@ -511,6 +561,17 @@ struct PlayerScreen: View {
                     }
                     .buttonStyle(.plain)
                 }
+                if handoff.pipSupported {
+                    roundButton(handoff.mode == .pip ? "pip.exit" : "pip.enter", size: size,
+                                label: loc("Resim içinde resim", "Picture in Picture")) {
+                        handoff.togglePiP()
+                        scheduleHide()
+                    }
+                }
+                RoutePicker(tint: .white, active: UIColor(theme.accent))
+                    .frame(width: size, height: size)
+                    .background(Color.white.opacity(0.15), in: Circle())
+                    .accessibilityLabel("AirPlay")
                 if pro.isPro || currentLockKey.map({ store.hasOwnLock($0) }) == true {
                     lockButton(size: size)
                 }
