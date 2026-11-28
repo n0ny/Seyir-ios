@@ -658,6 +658,17 @@ struct SettingsView: View {
             }
             .listRowBackground(theme.surface)
 
+            HStack {
+                Label(loc("Cihaz kimliği", "Device ID"), systemImage: "number")
+                    .foregroundStyle(theme.text)
+                Spacer()
+                Text(String(Telemetry.deviceId.prefix(8)))
+                    .font(.body.monospaced())
+                    .foregroundStyle(theme.textDim)
+                    .textSelection(.enabled)
+            }
+            .listRowBackground(theme.surface)
+
             Toggle(isOn: $usageReport) {
                 Label(loc("Anonim kullanım bildirimi", "Anonymous usage report"), systemImage: "chart.bar")
                     .foregroundStyle(theme.text)
@@ -667,8 +678,8 @@ struct SettingsView: View {
         } header: {
             header(loc("Cihaz", "Device"))
         } footer: {
-            Text(loc("Açıksa geliştiriciye yalnızca cihaz türü ve modeli, iOS ve uygulama sürümü, yazdıysan cihaz adı, uygulamayı açıp kapattığın saatler ve canlı/film/dizi için toplam izleme süresi gider. İzlediğin kanal, film ya da dizinin adı, liste bilgilerin ve konumun gönderilmez; IP adresi kaydedilmez.",
-                     "When on, only the device type and model, iOS and app version, the device name if you entered one, when you open and close the app, and total watching time for live/movies/series are sent to the developer. Channel, movie or series names, your list details and your location are never sent; IP addresses are not stored."))
+            Text(loc("Açıksa geliştiriciye yalnızca cihaz türü ve modeli, iOS ve uygulama sürümü, yazdıysan cihaz adı, uygulamayı açıp kapattığın saatler ve canlı/film/dizi için toplam izleme süresi gider. İzlediğin kanal, film ya da dizinin adı, liste bilgilerin ve konumun gönderilmez; IP adresi kaydedilmez. Verilerinin silinmesini istersen cihaz kimliğini mail@barisguresci.com.tr adresine yaz.",
+                     "When on, only the device type and model, iOS and app version, the device name if you entered one, when you open and close the app, and total watching time for live/movies/series are sent to the developer. Channel, movie or series names, your list details and your location are never sent; IP addresses are not stored. To have your data deleted, email the device ID to mail@barisguresci.com.tr."))
                 .foregroundStyle(theme.textDim)
         }
     }

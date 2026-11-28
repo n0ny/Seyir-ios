@@ -25,6 +25,9 @@ jobs:
     timeout-minutes: 45
     env:
       VERSION: 0.1.${{ github.run_number }}
+      # VLC 4 (28 Kasım'da Seyir Test ile denendi ve onaylandı). Geri dönmek için bu satırı
+      # ve aşağıdaki VLC4 bayrağını kaldırmak yeter; VLC 3 kodu şimdilik duruyor.
+      VLC4: '1'
     steps:
       - uses: actions/checkout@v4
 
@@ -54,7 +57,7 @@ jobs:
             MARKETING_VERSION="$VERSION" \
             CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
             SEYIR_APP_KEY="${{ secrets.SEYIR_APP_KEY }}" \
-            SWIFT_ACTIVE_COMPILATION_CONDITIONS="SIDELOAD" \
+            SWIFT_ACTIVE_COMPILATION_CONDITIONS="SIDELOAD VLC4" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             build 2>&1 | tee build.log | tail -n 120
 
