@@ -274,8 +274,8 @@ struct PlayerScreen: View {
                     .onChange(of: g.size) { model.setViewSize($0) }
             }
         )
-        .onTapGesture(count: 2, coordinateSpace: .local) { loc in
-            doubleTap(at: loc, width: size.width)
+        .onTapGesture(count: 2, coordinateSpace: .local) { point in
+            doubleTap(at: point, width: size.width)
         }
         .onTapGesture {
             withAnimation(.easeInOut(duration: 0.2)) { showControls.toggle() }
@@ -357,11 +357,11 @@ struct PlayerScreen: View {
     }
 
     /// Film: solda −10 sn, sağda +10 sn. Canlı: sığdır ⇄ doldur.
-    private func doubleTap(at loc: CGPoint, width: CGFloat) {
+    private func doubleTap(at point: CGPoint, width: CGFloat) {
         if model.isLive {
             model.setAspect(model.aspect == .fill ? .fit : .fill)
             showInfo(model.aspect.icon, model.aspect.label)
-        } else if loc.x < width / 2 {
+        } else if point.x < width / 2 {
             model.jump(-10)
             showInfo("gobackward.10", loc("10 sn geri", "Back 10 s"))
         } else {
