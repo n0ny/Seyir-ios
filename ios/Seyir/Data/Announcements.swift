@@ -29,7 +29,7 @@ final class AnnouncementCenter: ObservableObject {
     nonisolated static let taskId = "com.seyir.iptv.duyuru"
 
     @Published private(set) var current: Announcement?
-    /// Bildirim izni yok: "Bildirimlere izin ver" kartı (her açılışta bir kez)
+    /// Bildirim izni yok: "Bildirimlere izin ver" kartı (24 saatte bir, en çok 5 kez)
     @Published var askPermission = false
     private var askedThisLaunch = false
     private var lastCheck = Date.distantPast
@@ -121,10 +121,17 @@ final class AnnouncementCenter: ObservableObject {
         let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
         let ok = status == .authorized || status == .provisional || status == .ephemeral
         UserDefaults.standard.set(ok, forKey: AnnouncementCenter.permissionKey)
-        if !ok && !askedThisLaunch {
-            askedThisLaunch = true
-            askPermission = true
-        }
+        // İzin yoksa 24 saatte en çok bir kez, toplam 5 kez; sonra bir daha çıkmaz
+        guard !ok, !askedThisLaunch else { return }
+        askedThisLaunch = true
+        let d = UserDefaults.standard
+        let count = d.integer(forKey: "izin_pencere_say")
+        let last = d.double(forKey: "izin_pencere_son")
+        let now = Date().timeIntervalSince1970
+        guard count < 5, now - last >= 24 * 60 * 60 else { return }
+        d.set(count + 1, forKey: "izin_pencere_say")
+        d.set(now, forKey: "izin_pencere_son")
+        askPermission = true
     }
 
     /// "İzin ver": ilk kez sorulacaksa iOS penceresi, daha önce reddedildiyse Ayarlar
