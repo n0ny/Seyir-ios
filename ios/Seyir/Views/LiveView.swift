@@ -19,6 +19,7 @@ struct LiveView: View {
     @EnvironmentObject private var pro: ProStore
     @EnvironmentObject private var epg: EPGStore
     @Environment(\.theme) private var theme
+    @Environment(\.horizontalSizeClass) private var hSize
 
     @State private var filter: ChannelFilter = .all
     @State private var query = ""
@@ -271,53 +272,75 @@ struct LiveView: View {
                 stateView(icon: "tv", title: loc("Kanal yok", "No channels"), detail: nil)
             }
         } else {
-            List {
-                ForEach(list) { ch in
-                    let locked = store.isLocked(ch)
-                    ChannelRow(channel: ch, isFavorite: store.isFavorite(ch), isLocked: locked,
-                               now: locked ? nil : epg.current(for: ch)) {
-                        store.toggleFavorite(ch)
-                    }
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        play(list, ch)
-                    }
-                    .contextMenu {
-                        Button {
-                            store.toggleFavorite(ch)
-                        } label: {
-                            if store.isFavorite(ch) {
-                                Label(loc("Favorilerden çıkar", "Remove from favorites"), systemImage: "star.slash")
-                            } else {
-                                Label(loc("Favorilere ekle", "Add to favorites"), systemImage: "star")
-                            }
-                        }
-                        if !locked {
-                            Button {
-                                scheduleFor = ch
-                            } label: {
-                                Label(loc("Yayın akışı", "TV guide"), systemImage: "calendar")
-                            }
-                        }
-                        Button {
-                            toggleLock(ch)
-                        } label: {
-                            if store.hasOwnLock(LockKey.channel(ch)) {
-                                Label(loc("Kilidi kaldır", "Remove lock"), systemImage: "lock.open")
-                            } else {
-                                Label(loc("Kilitle", "Lock"), systemImage: "lock")
-                            }
+            if hSize == .regular {
+                // iPad: kanal kartları ızgarası
+                ScrollView {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 330), spacing: 12)], spacing: 12) {
+                        ForEach(list) { ch in
+                            channelItem(ch, list)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 10)
+                                .background(theme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                         }
                     }
-                    .listRowBackground(Color.clear)
-                    .listRowSeparatorTint(theme.textDim.opacity(0.15))
-                    .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 12))
+                    .padding(16)
+                }
+                .scrollDismissesKeyboard(.immediately)
+                .refreshable { store.reload() }
+            } else {
+                List {
+                    ForEach(list) { ch in
+                        channelItem(ch, list)
+                            .listRowBackground(Color.clear)
+                            .listRowSeparatorTint(theme.textDim.opacity(0.15))
+                            .listRowInsets(EdgeInsets(top: 6, leading: 16, bottom: 6, trailing: 12))
+                    }
+                }
+                .listStyle(.plain)
+                .scrollContentBackground(.hidden)
+                .scrollDismissesKeyboard(.immediately)
+                .refreshable { store.reload() }
+            }
+        }
+    }
+
+    /// Kanal satırı/kartı: dokun → oynat, basılı tut → favori, yayın akışı, kilit
+    private func channelItem(_ ch: Channel, _ list: [Channel]) -> some View {
+        let locked = store.isLocked(ch)
+        return ChannelRow(channel: ch, isFavorite: store.isFavorite(ch), isLocked: locked,
+                          now: locked ? nil : epg.current(for: ch)) {
+            store.toggleFavorite(ch)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture {
+            play(list, ch)
+        }
+        .contextMenu {
+            Button {
+                store.toggleFavorite(ch)
+            } label: {
+                if store.isFavorite(ch) {
+                    Label(loc("Favorilerden çıkar", "Remove from favorites"), systemImage: "star.slash")
+                } else {
+                    Label(loc("Favorilere ekle", "Add to favorites"), systemImage: "star")
                 }
             }
-            .listStyle(.plain)
-            .scrollContentBackground(.hidden)
-            .scrollDismissesKeyboard(.immediately)
-            .refreshable { store.reload() }
+            if !locked {
+                Button {
+                    scheduleFor = ch
+                } label: {
+                    Label(loc("Yayın akışı", "TV guide"), systemImage: "calendar")
+                }
+            }
+            Button {
+                toggleLock(ch)
+            } label: {
+                if store.hasOwnLock(LockKey.channel(ch)) {
+                    Label(loc("Kilidi kaldır", "Remove lock"), systemImage: "lock.open")
+                } else {
+                    Label(loc("Kilitle", "Lock"), systemImage: "lock")
+                }
+            }
         }
     }
 

@@ -65,20 +65,25 @@ final class AppSettings: ObservableObject {
         let lang = UserDefaults.standard.string(forKey: "language") ?? "system"
         language = lang
         themeId = UserDefaults.standard.string(forKey: "theme") ?? AppTheme.all[0].id
-        resumeOnLaunch = (UserDefaults.standard.object(forKey: "resume_on_launch") as? Bool) ?? true
+        resumeOnLaunch = AppSettings.flag("resume_on_launch", default: true)
         let d = UserDefaults.standard
         boostDefault = (d.object(forKey: "boost_default") as? Int) ?? 1
         bufferMs = (d.object(forKey: "buffer_ms") as? Int) ?? 1500
         liveFormat = d.string(forKey: "live_format") ?? "ts"
         audioLang = d.string(forKey: "audio_lang") ?? ""
-        autoNext = (d.object(forKey: "auto_next") as? Bool) ?? true
-        epgEnabled = (d.object(forKey: "epg_enabled") as? Bool) ?? true
+        autoNext = AppSettings.flag("auto_next", default: true)
+        epgEnabled = AppSettings.flag("epg_enabled", default: true)
         epgShift = d.integer(forKey: "epg_shift")
         onlyWithEPG = d.bool(forKey: "only_with_epg")
         Lang.current = (lang == "system") ? Lang.device : lang
     }
 
     var lang: String { language == "system" ? Lang.device : language }
+
+    /// Kayıtlı açık/kapalı ayar (yoksa varsayılan). Açılış parametresi "YES/NO" metni de doğru okunur.
+    static func flag(_ key: String, default value: Bool) -> Bool {
+        UserDefaults.standard.object(forKey: key) == nil ? value : UserDefaults.standard.bool(forKey: key)
+    }
 
     var theme: AppTheme { AppTheme.byId(themeId) }
 }

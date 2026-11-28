@@ -39,7 +39,7 @@ final class EPGStore: ObservableObject {
         }
     }
 
-    static var enabled: Bool { (UserDefaults.standard.object(forKey: "epg_enabled") as? Bool) ?? true }
+    static var enabled: Bool { AppSettings.flag("epg_enabled", default: true) }
     static var shiftHours: Int { UserDefaults.standard.integer(forKey: "epg_shift") }
     private var shift: Double { Double(EPGStore.shiftHours) * 3600 }
 

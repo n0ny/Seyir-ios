@@ -41,6 +41,7 @@ struct SettingsView: View {
                     }
                 }
                 .scrollContentBackground(.hidden)
+                .frame(maxWidth: 820)
             }
             .navigationTitle(loc("Ayarlar", "Settings"))
             .navigationBarTitleDisplayMode(.inline)

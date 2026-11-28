@@ -291,7 +291,7 @@ final class PlayerModel: ObservableObject {
                 // Film/bölüm bitti
                 buffering = false
                 if duration > 0 { position = duration }
-                let autoNext = (UserDefaults.standard.object(forKey: "auto_next") as? Bool) ?? true
+                let autoNext = AppSettings.flag("auto_next", default: true)
                 if sleepAtEnd {
                     fireSleep()
                 } else if hasNext && autoNext {
