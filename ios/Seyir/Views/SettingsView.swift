@@ -400,74 +400,106 @@ struct SettingsView: View {
 
     // MARK: - Oynatıcı
 
+    /// Her ayarın açıklaması kendi satırının hemen altında (iOS Ayarlar'daki gibi)
+    private func hint(_ text: String) -> some View {
+        Text(text)
+            .foregroundStyle(theme.textDim)
+    }
+
     private var playerSection: some View {
-        Section {
-            Picker(selection: $settings.boostDefault) {
-                Text(loc("Kapalı", "Off")).tag(0)
-                Text(loc("1. kademe", "Level 1")).tag(1)
-                Text(loc("2. kademe", "Level 2")).tag(2)
-                Text(loc("3. kademe", "Level 3")).tag(3)
-            } label: {
-                Label(loc("Ses güçlendirici", "Volume boost"), systemImage: "speaker.wave.3.fill")
-                    .foregroundStyle(theme.text)
-            }
-            .listRowBackground(theme.surface)
-
-            Picker(selection: $settings.bufferMs) {
-                Text(loc("Hızlı (1 sn)", "Fast (1 s)")).tag(1000)
-                Text(loc("Normal (1,5 sn)", "Normal (1.5 s)")).tag(1500)
-                Text(loc("Kararlı (3 sn)", "Stable (3 s)")).tag(3000)
-                Text(loc("Çok kararlı (5 sn)", "Very stable (5 s)")).tag(5000)
-            } label: {
-                Label(loc("Arabellek", "Buffer"), systemImage: "hourglass")
-                    .foregroundStyle(theme.text)
-            }
-            .listRowBackground(theme.surface)
-
-            Picker(selection: $settings.audioLang) {
-                Text(loc("Yayının varsayılanı", "Stream default")).tag("")
-                Text("Türkçe").tag("tr")
-                Text("English").tag("en")
-            } label: {
-                Label(loc("Tercih edilen ses dili", "Preferred audio language"), systemImage: "waveform")
-                    .foregroundStyle(theme.text)
-            }
-            .listRowBackground(theme.surface)
-
-            if store.active?.kind == .xtream {
-                Picker(selection: Binding(get: { settings.liveFormat }, set: { v in
-                    guard v != settings.liveFormat else { return }
-                    settings.liveFormat = v
-                    store.reload()
-                })) {
-                    Text("TS").tag("ts")
-                    Text("HLS (m3u8)").tag("m3u8")
+        Group {
+            Section {
+                Picker(selection: $settings.boostDefault) {
+                    Text(loc("Kapalı", "Off")).tag(0)
+                    Text(loc("1. kademe", "Level 1")).tag(1)
+                    Text(loc("2. kademe", "Level 2")).tag(2)
+                    Text(loc("3. kademe", "Level 3")).tag(3)
                 } label: {
-                    Label(loc("Canlı yayın biçimi", "Live stream format"), systemImage: "antenna.radiowaves.left.and.right")
+                    Label(loc("Ses güçlendirici", "Volume boost"), systemImage: "speaker.wave.3.fill")
                         .foregroundStyle(theme.text)
                 }
                 .listRowBackground(theme.surface)
+            } header: {
+                header(loc("Oynatıcı", "Player"))
+            } footer: {
+                hint(loc("Bazı yayınlarda ses düşükse açın. Oynatıcıdaki hoparlör düğmesiyle 1 → 2 → 3 diye artırabilirsiniz; cızırtı olursa bir kademe düşürün. Burada seçilen kademe oynatıcı açılırken kullanılır.",
+                         "Turn on if some streams are too quiet. Raise it step by step (1 → 2 → 3) with the speaker button in the player; lower it one step if it crackles. The level chosen here is used when the player opens."))
             }
 
-            Toggle(isOn: $settings.bgAudio) {
-                Label(loc("Arka planda sesi sürdür", "Keep audio in background"), systemImage: "speaker.badge.exclamationmark")
-                    .foregroundStyle(theme.text)
+            Section {
+                Picker(selection: $settings.bufferMs) {
+                    Text(loc("Hızlı (1 sn)", "Fast (1 s)")).tag(1000)
+                    Text(loc("Normal (1,5 sn)", "Normal (1.5 s)")).tag(1500)
+                    Text(loc("Kararlı (3 sn)", "Stable (3 s)")).tag(3000)
+                    Text(loc("Çok kararlı (5 sn)", "Very stable (5 s)")).tag(5000)
+                } label: {
+                    Label(loc("Arabellek", "Buffer"), systemImage: "hourglass")
+                        .foregroundStyle(theme.text)
+                }
+                .listRowBackground(theme.surface)
+            } footer: {
+                hint(loc("Görüntü sık takılıyorsa \"Kararlı\"yı seçin; kanal biraz geç açılır ama daha az donar.",
+                         "If the picture often stutters, choose \"Stable\"; channels open a little later but freeze less."))
             }
-            .tint(theme.accent)
-            .listRowBackground(theme.surface)
 
-            Toggle(isOn: $settings.autoNext) {
-                Label(loc("Sonraki bölümü otomatik başlat", "Autoplay next episode"), systemImage: "forward.end.alt")
-                    .foregroundStyle(theme.text)
+            Section {
+                Picker(selection: $settings.audioLang) {
+                    Text(loc("Yayının varsayılanı", "Stream default")).tag("")
+                    Text("Türkçe").tag("tr")
+                    Text("English").tag("en")
+                } label: {
+                    Label(loc("Tercih edilen ses dili", "Preferred audio language"), systemImage: "waveform")
+                        .foregroundStyle(theme.text)
+                }
+                .listRowBackground(theme.surface)
+            } footer: {
+                hint(loc("Birden çok ses dili olan film ve kanallarda önce bu dil seçilir.",
+                         "For movies and channels with several audio languages, this one is picked first."))
             }
-            .tint(theme.accent)
-            .listRowBackground(theme.surface)
-        } header: {
-            header(loc("Oynatıcı", "Player"))
-        } footer: {
-            Text(loc("Ses güçlendirici: bazı film ve kanallarda ses düşük çıkıyorsa açın; oynatıcıdaki hoparlör düğmesiyle 1 → 2 → 3 diye kademeli artırabilirsiniz. Yüksek kademede bazı yayınlarda cızırtı olabilir, o zaman bir kademe düşürün. Burada seçtiğiniz kademe oynatıcı açılırken kullanılır.\n\nArabellek: görüntü sık sık takılıyorsa \"Kararlı\" seçin; kanal daha geç açılır ama daha az donar. Canlı yayın biçimi: bazı kanallar açılmıyorsa HLS'yi deneyin.\n\nArka planda sesi sürdür: uygulamadan çıkınca ya da ekran kilitlenince ses devam eder, dönünce görüntü kaldığı yerden sürer; kilit ekranından duraklatıp kanal değiştirebilirsiniz. Kapalıysa oynatma duraklar, dönünce devam eder.",
-                     "Volume boost: if some movies or channels are too quiet, turn it on; use the speaker button in the player to raise it step by step (1 → 2 → 3). Higher levels may crackle on some streams; lower it one step if so. The level chosen here is used when the player opens.\n\nBuffer: if the picture often stutters, choose \"Stable\"; channels open a little later but freeze less. Live stream format: if some channels don't open, try HLS.\n\nKeep audio in background: audio continues when you leave the app or lock the screen, and the picture resumes when you return; you can pause or switch channels from the lock screen. When off, playback pauses and resumes when you return."))
-                .foregroundStyle(theme.textDim)
+
+            if store.active?.kind == .xtream {
+                Section {
+                    Picker(selection: Binding(get: { settings.liveFormat }, set: { v in
+                        guard v != settings.liveFormat else { return }
+                        settings.liveFormat = v
+                        store.reload()
+                    })) {
+                        Text("TS").tag("ts")
+                        Text("HLS (m3u8)").tag("m3u8")
+                    } label: {
+                        Label(loc("Canlı yayın biçimi", "Live stream format"), systemImage: "antenna.radiowaves.left.and.right")
+                            .foregroundStyle(theme.text)
+                    }
+                    .listRowBackground(theme.surface)
+                } footer: {
+                    hint(loc("Bazı kanallar açılmıyor ya da takılıyorsa HLS'yi deneyin. Değiştirince liste yeniden yüklenir.",
+                             "If some channels don't open or stutter, try HLS. The list reloads when you change it."))
+                }
+            }
+
+            Section {
+                Toggle(isOn: $settings.bgAudio) {
+                    Label(loc("Arka planda sesi sürdür", "Keep audio in background"), systemImage: "speaker.badge.exclamationmark")
+                        .foregroundStyle(theme.text)
+                }
+                .tint(theme.accent)
+                .listRowBackground(theme.surface)
+            } footer: {
+                hint(loc("Uygulamadan çıkınca ya da ekran kilitlenince ses devam eder; kilit ekranından duraklatıp kanal değiştirebilirsiniz. Kapalıysa oynatma duraklar, dönünce devam eder.",
+                         "Audio continues when you leave the app or lock the screen; you can pause or switch channels from the lock screen. When off, playback pauses and resumes when you return."))
+            }
+
+            Section {
+                Toggle(isOn: $settings.autoNext) {
+                    Label(loc("Sonraki bölümü otomatik başlat", "Autoplay next episode"), systemImage: "forward.end.alt")
+                        .foregroundStyle(theme.text)
+                }
+                .tint(theme.accent)
+                .listRowBackground(theme.surface)
+            } footer: {
+                hint(loc("Dizide bölüm bitince sıradaki bölüm kendiliğinden başlar.",
+                         "When an episode ends, the next one starts on its own."))
+            }
         }
     }
 
