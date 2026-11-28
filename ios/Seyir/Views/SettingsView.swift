@@ -14,9 +14,8 @@ struct SettingsView: View {
     @State private var confirmClearCache = false
     @State private var exportDoc: BackupDocument?
     @State private var showExporter = false
-    @State private var showImporter = false
     @State private var backupMessage: String?
-    @State private var pendingRestore: Data?
+    @State private var confirmRestore = false
     @State private var toDelete: Playlist?
     @State private var renaming: Playlist?
     @State private var newName = ""
@@ -79,6 +78,45 @@ struct SettingsView: View {
             TextField(loc("Liste adı", "List name"), text: $newName)
             Button(loc("Kaydet", "Save")) { store.rename(p, to: newName) }
             Button(loc("Vazgeç", "Cancel"), role: .cancel) {}
+        }
+        .alert(loc("Yedekten geri yüklensin mi?", "Restore from a backup?"), isPresented: $confirmRestore) {
+            Button(loc("Dosya seç", "Choose file")) {
+                // Soru penceresi kapandıktan sonra dosya seçiciyi aç
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { pickBackup() }
+            }
+            Button(loc("Vazgeç", "Cancel"), role: .cancel) {}
+        } message: {
+            Text(loc("Bu cihazdaki listeler, favoriler, kaldığın yerler, kilitler ve ayarlar yedektekilerle değiştirilecek.",
+                     "Lists, favorites, resume positions, locks and settings on this device will be replaced by the backup."))
+        }
+        .alert(backupMessage ?? "", isPresented: Binding(get: { backupMessage != nil }, set: { if !$0 { backupMessage = nil } })) {
+            Button(loc("Tamam", "OK"), role: .cancel) {}
+        }
+    }
+
+    /// Yedek dosyasını seçtir ve hemen geri yükle
+    private func pickBackup() {
+        FilePick.open(types: [.json, .plainText, .text, .data]) { url in
+            guard let url else { return }
+            let ok = url.startAccessingSecurityScopedResource()
+            let data = try? Data(contentsOf: url)
+            if ok { url.stopAccessingSecurityScopedResource() }
+            var text: String
+            if let data {
+                do {
+                    let n = try Backup.restore(data)
+                    settings.reloadFromDefaults()
+                    lock.reload()
+                    store.reloadFromDisk()
+                    text = loc("Yedek geri yüklendi: \(n) liste.", "Backup restored: \(n) lists.")
+                } catch {
+                    text = error.localizedDescription
+                }
+            } else {
+                text = loc("Dosya okunamadı.", "Couldn't read the file.")
+            }
+            // Seçici kapanırken pencere açılamaz; kısa bekle
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { backupMessage = text }
         }
     }
 
@@ -671,55 +709,12 @@ struct SettingsView: View {
             }
 
             Button {
-                showImporter = true
+                confirmRestore = true
             } label: {
                 Label(loc("Yedekten geri yükle", "Restore from backup"), systemImage: "square.and.arrow.down")
                     .foregroundStyle(theme.text)
             }
             .listRowBackground(theme.surface)
-            // SwiftUI'nin fileImporter'ı aynı listedeki fileExporter ile çakışıp dosya seçtirmiyordu
-            // (dosyalar gri). UIKit dosya seçicisi kullanılıyor.
-            .sheet(isPresented: $showImporter) {
-                BackupPicker { url in
-                    showImporter = false
-                    guard let url else { return }
-                    let ok = url.startAccessingSecurityScopedResource()
-                    defer { if ok { url.stopAccessingSecurityScopedResource() } }
-                    let data = try? Data(contentsOf: url)
-                    // Seçici kapanırken soru penceresi açılamaz; kısa bekle
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-                        if let data {
-                            pendingRestore = data
-                        } else {
-                            backupMessage = loc("Dosya okunamadı.", "Couldn't read the file.")
-                        }
-                    }
-                }
-                .ignoresSafeArea()
-            }
-            .alert(loc("Yedek geri yüklensin mi?", "Restore this backup?"),
-                   isPresented: Binding(get: { pendingRestore != nil }, set: { if !$0 { pendingRestore = nil } })) {
-                Button(loc("Geri yükle", "Restore"), role: .destructive) {
-                    guard let data = pendingRestore else { return }
-                    pendingRestore = nil
-                    do {
-                        let n = try Backup.restore(data)
-                        settings.reloadFromDefaults()
-                        lock.reload()
-                        store.reloadFromDisk()
-                        backupMessage = loc("Geri yüklendi: \(n) liste.", "Restored: \(n) lists.")
-                    } catch {
-                        backupMessage = error.localizedDescription
-                    }
-                }
-                Button(loc("Vazgeç", "Cancel"), role: .cancel) { pendingRestore = nil }
-            } message: {
-                Text(loc("Bu cihazdaki listeler, favoriler, kaldığın yerler, kilitler ve ayarlar yedektekilerle değiştirilecek.",
-                         "Lists, favorites, resume positions, locks and settings on this device will be replaced by the backup."))
-            }
-            .alert(backupMessage ?? "", isPresented: Binding(get: { backupMessage != nil }, set: { if !$0 { backupMessage = nil } })) {
-                Button(loc("Tamam", "OK"), role: .cancel) {}
-            }
 
             Button {
                 showPrivacy = true

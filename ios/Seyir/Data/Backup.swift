@@ -86,32 +86,42 @@ struct BackupDocument: FileDocument {
 }
 
 
-/// Yedek dosyası seçici (UIKit). JSON ve düz metin olarak kaydedilmiş yedekleri de kabul eder.
-struct BackupPicker: UIViewControllerRepresentable {
-    let onPick: (URL?) -> Void
+/// Dosya seçici (UIKit, doğrudan sunulur). SwiftUI'nin fileImporter'ı aynı listedeki
+/// fileExporter ile çakışıp dosya seçtirmiyordu; sayfa içinde sunmak da sonraki pencereleri engelliyordu.
+enum FilePick {
+    private static var current: Handler?
 
-    func makeCoordinator() -> Coordinator { Coordinator(onPick: onPick) }
-
-    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
-        let types: [UTType] = [.json, .plainText, .text, .data]
+    static func open(types: [UTType], completion: @escaping (URL?) -> Void) {
+        guard let top = topController() else { completion(nil); return }
         let c = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: true)
         c.allowsMultipleSelection = false
-        c.delegate = context.coordinator
-        return c
+        let h = Handler { url in
+            current = nil
+            completion(url)
+        }
+        current = h
+        c.delegate = h
+        top.present(c, animated: true)
     }
 
-    func updateUIViewController(_ uiViewController: UIDocumentPickerViewController, context: Context) {}
+    private static func topController() -> UIViewController? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let window = scenes.flatMap { $0.windows }.first { $0.isKeyWindow } ?? scenes.first?.windows.first
+        var vc = window?.rootViewController
+        while let p = vc?.presentedViewController { vc = p }
+        return vc
+    }
 
-    final class Coordinator: NSObject, UIDocumentPickerDelegate {
-        let onPick: (URL?) -> Void
-        init(onPick: @escaping (URL?) -> Void) { self.onPick = onPick }
+    private final class Handler: NSObject, UIDocumentPickerDelegate {
+        let done: (URL?) -> Void
+        init(_ done: @escaping (URL?) -> Void) { self.done = done }
 
         func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
-            onPick(urls.first)
+            done(urls.first)
         }
 
         func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
-            onPick(nil)
+            done(nil)
         }
     }
 }
