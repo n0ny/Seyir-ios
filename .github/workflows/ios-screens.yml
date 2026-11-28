@@ -1,0 +1,97 @@
+name: iOS ekran görüntüleri
+
+# Commit mesajında [ekran] varsa çalışır: uygulamayı iPhone 6.9" ve iPad 13" simülatörde demo listesiyle açar,
+# ekran görüntülerini herkese açık "ios-ekran" sürümüne yükler (App Store görüntüleri ve iPad düzeni denemesi için).
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'ios/**'
+      - '.github/workflows/ios-screens.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  shots:
+    if: contains(github.event.head_commit.message, '[ekran]')
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Araçlar
+        run: |
+          brew install xcodegen
+          which pod || sudo gem install cocoapods
+
+      - name: Proje
+        working-directory: ios
+        run: |
+          xcodegen generate
+          pod install --repo-update
+
+      - name: Simülatör derlemesi
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodebuild -workspace Seyir.xcworkspace -scheme Seyir -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build SWIFT_ACTIVE_COMPILATION_CONDITIONS="SIDELOAD DEBUG" \
+            build 2>&1 | tee build-sim.log | tail -n 60
+
+      - name: Ekran görüntüleri
+        run: |
+          set -x
+          APP=$(ls -d ios/build/Build/Products/Debug-iphonesimulator/Seyir.app)
+          mkdir -p shots
+          pick() {
+            xcrun simctl list devices available -j | python3 -c "
+          import json,sys,re
+          pat=re.compile(sys.argv[1])
+          d=json.load(sys.stdin)['devices']
+          best=None
+          for rt,devs in d.items():
+              if 'iOS' not in rt: continue
+              for x in devs:
+                  if pat.search(x['name']): best=x['udid']
+          print(best or '')" "$1"
+          }
+          shoot() {
+            UDID="$1"; NAME="$2"
+            xcrun simctl boot "$UDID" || true
+            xcrun simctl bootstatus "$UDID" -b
+            xcrun simctl status_bar "$UDID" override --time "9:41" --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
+            xcrun simctl install "$UDID" "$APP"
+            run() {
+              TAG="$1"; shift
+              xcrun simctl terminate "$UDID" com.seyir.iptv || true
+              xcrun simctl launch "$UDID" com.seyir.iptv -uiDemo YES -resume_on_launch NO -language tr -AppleLanguages "(tr)" "$@"
+              sleep 14
+              xcrun simctl io "$UDID" screenshot "shots/${NAME}-${TAG}.png"
+            }
+            run 1-canli -uiTab 0 -uiPlay NO
+            run 2-filmler -uiTab 1 -uiPlay NO
+            run 3-diziler -uiTab 2 -uiPlay NO
+            run 4-ayarlar -uiTab 3 -uiPlay NO
+            run 5-oynatici -uiTab 0 -uiPlay YES
+            run 6-kis-temasi -uiTab 0 -uiPlay NO -theme kis
+            xcrun simctl shutdown "$UDID" || true
+          }
+          IPHONE=$(pick 'iPhone (17|16) Pro Max')
+          IPAD=$(pick 'iPad Pro 13')
+          [ -n "$IPHONE" ] && shoot "$IPHONE" iphone
+          [ -n "$IPAD" ] && shoot "$IPAD" ipad
+          ls -l shots
+
+      - name: Yükle
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          touch ios/build-sim.log
+          grep -E "error:" ios/build-sim.log | head -n 100 > shots-hata.txt || true
+          gh release delete ios-ekran --yes --cleanup-tag || true
+          FILES=$(ls shots/*.png 2>/dev/null || true)
+          gh release create ios-ekran $FILES shots-hata.txt --title "iOS ekran görüntüleri" \
+            --notes "Simülatörden otomatik ekran görüntüleri (iPhone 6.9 inç ve iPad 13 inç)." --prerelease

@@ -199,7 +199,14 @@ struct LibraryView: View {
         return base
     }
 
-    private let columns = [GridItem(.adaptive(minimum: 104, maximum: 170), spacing: 12, alignment: .top)]
+    @Environment(\.horizontalSizeClass) private var hSize
+
+    /// iPad'de (geniş ekran) daha büyük afişler
+    private var columns: [GridItem] {
+        hSize == .regular
+            ? [GridItem(.adaptive(minimum: 160, maximum: 220), spacing: 18, alignment: .top)]
+            : [GridItem(.adaptive(minimum: 104, maximum: 170), spacing: 12, alignment: .top)]
+    }
 
     @ViewBuilder
     private var content: some View {

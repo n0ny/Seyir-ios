@@ -51,6 +51,15 @@ struct RootView: View {
         .environment(\.theme, theme)
         .preferredColorScheme(theme.isDark ? .dark : .light)
         .tint(theme.accent)
+        .task {
+            // Ekran görüntüsü kipi (yalnız simülatörde, açılış parametresiyle): -uiDemo YES → demo listesini ekle
+            if UserDefaults.standard.bool(forKey: "uiDemo") && store.playlists.isEmpty {
+                let p = Playlist(name: "Demo", kind: .m3u, server: AppStore.demoURL)
+                if let r = try? await AppStore.fetch(p) {
+                    store.add(p, library: r.library, account: r.account)
+                }
+            }
+        }
         // Dil ya da tema değişince bütün metinler yeniden çizilsin
         .id(settings.lang + "|" + theme.id)
     }
@@ -87,6 +96,12 @@ struct MainTabs: View {
             SettingsView()
                 .tabItem { Label(loc("Ayarlar", "Settings"), systemImage: "gearshape") }
                 .tag(3)
+        }
+        .onAppear {
+            // Ekran görüntüsü kipi: -uiTab N
+            if UserDefaults.standard.object(forKey: "uiTab") != nil {
+                settings.tab = UserDefaults.standard.integer(forKey: "uiTab")
+            }
         }
         .task(id: epgKey) {
             guard !store.channels.isEmpty else { return }

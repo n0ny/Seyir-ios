@@ -195,6 +195,11 @@ struct LiveView: View {
     private func resumeLastChannel() {
         guard !LiveView.didResume, !store.channels.isEmpty, playing == nil else { return }
         LiveView.didResume = true
+        // Ekran görüntüsü kipi: -uiPlay YES → ilk kanalı aç
+        if UserDefaults.standard.bool(forKey: "uiPlay") {
+            playing = PlayRequest(list: store.channels, index: 0)
+            return
+        }
         guard settings.resumeOnLaunch,
               let key = store.recents.first,
               let ch = store.channels.first(where: { $0.key == key }),

@@ -46,6 +46,9 @@ struct PlayerScreen: View {
     @State private var boostToast: Int?
     @State private var toastWork: DispatchWorkItem?
     @State private var scheduleFor: Channel?
+    /// iPad dikeyde: listeyi gizleyip görüntüyü büyüt
+    @State private var padFull = false
+    private let isPad = UIDevice.current.userInterfaceIdiom == .pad
 
     init(request: PlayRequest) {
         _model = StateObject(wrappedValue: PlayerModel(request: request))
@@ -57,7 +60,7 @@ struct PlayerScreen: View {
             let fullW = geo.size.width + insets.leading + insets.trailing
             let fullH = geo.size.height + insets.top + insets.bottom
             let landscape = fullW > fullH
-            let split = !landscape && model.isLive && model.list.count > 1
+            let split = !landscape && model.isLive && model.list.count > 1 && !(isPad && padFull)
             let videoH = split ? min(fullW * 9 / 16, fullH * 0.45) : fullH
 
             ZStack(alignment: .topLeading) {
@@ -440,10 +443,21 @@ struct PlayerScreen: View {
                 roundButton("hand.raised.slash", size: size, label: loc("Ekranı kilitle", "Lock screen")) {
                     lockScreen()
                 }
-                roundButton(landscape ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
-                            size: size, label: landscape ? loc("Dikey", "Portrait") : loc("Tam ekran", "Full screen")) {
-                    rotate(toLandscape: !landscape)
-                    scheduleHide()
+                if isPad {
+                    // iPad: yalnız dikey + canlıda listeyi gizle/göster
+                    if !landscape && model.isLive && model.list.count > 1 {
+                        roundButton(padFull ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                                    size: size, label: padFull ? loc("Listeyi göster", "Show list") : loc("Tam ekran", "Full screen")) {
+                            withAnimation(.easeInOut(duration: 0.25)) { padFull.toggle() }
+                            scheduleHide()
+                        }
+                    }
+                } else {
+                    roundButton(landscape ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                                size: size, label: landscape ? loc("Dikey", "Portrait") : loc("Tam ekran", "Full screen")) {
+                        rotate(toLandscape: !landscape)
+                        scheduleHide()
+                    }
                 }
             }
         }

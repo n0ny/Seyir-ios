@@ -5,6 +5,7 @@ import SwiftUI
 /// Detay sayfalarının üst kısmı: arka plan, afiş, başlık, bilgiler.
 struct DetailHeader: View {
     @Environment(\.theme) private var theme
+    @Environment(\.horizontalSizeClass) private var hSize
     let title: String
     let poster: URL?
     let backdrop: URL?
@@ -26,7 +27,7 @@ struct DetailHeader: View {
                     theme.surface2
                 }
             }
-            .frame(height: 230)
+            .frame(height: hSize == .regular ? 380 : 230)
             .frame(maxWidth: .infinity)
             .clipped()
             .blur(radius: backdrop == nil ? 18 : 0)
@@ -49,7 +50,7 @@ struct DetailHeader: View {
                         theme.surface.overlay(Image(systemName: "film").foregroundStyle(theme.textDim))
                     }
                 }
-                .frame(width: 96, height: 144)
+                .frame(width: hSize == .regular ? 150 : 96, height: hSize == .regular ? 225 : 144)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .shadow(color: .black.opacity(0.4), radius: 10, y: 4)
 
@@ -187,6 +188,8 @@ struct MovieDetailView: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 30)
+                .frame(maxWidth: 760)
+                .frame(maxWidth: .infinity)
             }
         }
         .background(theme.background.ignoresSafeArea())
@@ -309,6 +312,8 @@ struct SeriesDetailView: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 30)
+                .frame(maxWidth: 760)
+                .frame(maxWidth: .infinity)
             }
         }
         .background(theme.background.ignoresSafeArea())
