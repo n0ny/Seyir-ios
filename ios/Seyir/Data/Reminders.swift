@@ -123,9 +123,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                 withCompletionHandler completionHandler: @escaping () -> Void) {
         let info = response.notification.request.content.userInfo
-        if info["duyuru"] != nil {
-            // Duyuru bildirimine dokunuldu: kartı göster
-            Task { @MainActor in AnnouncementCenter.shared.check(force: true) }
+        if info["duyuru"] != nil, let link = info["link"] as? String, let url = URL(string: link), !link.isEmpty {
+            // Duyuru bildirimine dokunuldu: bağlantı varsa aç
+            DispatchQueue.main.async { UIApplication.shared.open(url) }
         }
         if let key = info["channelKey"] as? String, let pid = info["playlistId"] as? String {
             DispatchQueue.main.async {

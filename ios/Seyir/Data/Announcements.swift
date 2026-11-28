@@ -43,6 +43,13 @@ final class AnnouncementCenter: ObservableObject {
         lastCheck = Date()
         Task {
             guard let list = await AnnouncementCenter.fetch() else { return }
+            let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+            if status == .authorized || status == .provisional {
+                // Üstten inen bildirim (uygulama açıkken de görünür)
+                await AnnouncementCenter.notifyNew(list)
+                return
+            }
+            // Bildirim izni yoksa uygulama içi kart
             let seen = Set(UserDefaults.standard.stringArray(forKey: AnnouncementCenter.seenKey) ?? [])
             if current == nil, let next = list.first(where: { !seen.contains($0.id) }) {
                 current = next
@@ -131,9 +138,11 @@ final class AnnouncementCenter: ObservableObject {
         try? BGTaskScheduler.shared.submit(r)
     }
 
-    /// Yeni duyuruları yerel bildirim olarak göster (her duyuru bir kez)
-    nonisolated static func notifyNew() async {
-        guard let list = await fetch(), !list.isEmpty else { return }
+    /// Yeni duyuruları üstten inen bildirim olarak göster (her duyuru bir kez)
+    nonisolated static func notifyNew(_ given: [Announcement]? = nil) async {
+        let fetched: [Announcement]?
+        if let given { fetched = given } else { fetched = await fetch() }
+        guard let list = fetched, !list.isEmpty else { return }
         let d = UserDefaults.standard
         let seen = Set(d.stringArray(forKey: seenKey) ?? [])
         var notified = d.stringArray(forKey: notifiedKey) ?? []
@@ -144,10 +153,13 @@ final class AnnouncementCenter: ObservableObject {
                 ? (a.isUpdate ? loc("Yeni sürüm hazır", "A new version is ready") : "")
                 : a.lines.prefix(4).map { "• " + $0 }.joined(separator: "\n")
             c.sound = .default
-            c.userInfo = ["duyuru": a.id]
+            c.userInfo = ["duyuru": a.id, "link": a.link, "tur": a.type]
             let req = UNNotificationRequest(identifier: "duyuru-" + a.id, content: c, trigger: nil)
-            try? await UNUserNotificationCenter.current().add(req)
-            notified.append(a.id)
+            do {
+                try await UNUserNotificationCenter.current().add(req)
+                notified.append(a.id)
+                await markSeen(a.id) // panelde "gördü" sayılsın
+            } catch {}
         }
         d.set(Array(notified.suffix(200)), forKey: notifiedKey)
     }
