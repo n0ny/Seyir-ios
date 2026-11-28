@@ -174,6 +174,14 @@ final class PlayerModel: ObservableObject {
         if let v = savedVideoTrack {
             savedVideoTrack = nil
             videoWasOff = true
+            // Canlı yayında görüntü izini geri açmak çoğu zaman siyah ekran bırakıyor;
+            // beklemeden hemen yeniden bağlan (en hızlı yol).
+            if isLive && wasActiveBeforeBackground && !handoffActive {
+                wasActiveBeforeBackground = false
+                pausedByBackground = false
+                retry()
+                return
+            }
             player.currentVideoTrackIndex = v
             // Görüntü yüzeyini yeniden bağla
             if let d = player.drawable { player.drawable = d }
@@ -186,7 +194,7 @@ final class PlayerModel: ObservableObject {
         wasActiveBeforeBackground = false
         // Arka planda yayın koptuysa, hata verdiyse ya da görüntü geri gelmediyse
         // sessizce yeniden bağlan (film/dizide kaldığı saniyeden devam eder).
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
+        DispatchQueue.main.asyncAfter(deadline: .now() + (videoWasOff ? 0.7 : 1.2)) { [weak self] in
             guard let self, !self.inBackground, !self.handoffActive else { return }
             if self.paused || self.finished { return }
             if !self.player.isPlaying || (videoWasOff && !self.player.hasVideoOut) {
