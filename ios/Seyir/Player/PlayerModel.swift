@@ -2,7 +2,11 @@ import Foundation
 import UIKit
 import AVFoundation
 import MediaPlayer
+#if VLC4
+import VLCKit
+#else
 import MobileVLCKit
+#endif
 
 /// Görüntü oranı
 enum AspectMode: String, CaseIterable {
@@ -77,6 +81,28 @@ final class PlayerModel: ObservableObject {
     @Published private(set) var sleepAtEnd = false
     /// Süre doldu: ekran oynatıcıyı kapatır
     @Published private(set) var sleepFired = false
+    /// VLC'nin kendi küçük penceresi açık mı (yalnız VLC 4)
+    var nativePiPActive: Bool {
+#if VLC4
+        return vlcPiPActive
+#else
+        return false
+#endif
+    }
+
+#if VLC4
+    /// VLC 4'ün kendi resim içinde resmi (her dosya türünde çalışır)
+    weak var vlcPiP: VLCPictureInPictureWindowControlling?
+    @Published private(set) var vlcPiPActive = false
+    private(set) lazy var vlcPiPMedia = VLCPiPMediaController(model: self)
+
+    func attachPiP(_ c: VLCPictureInPictureWindowControlling) {
+        vlcPiP = c
+        c.stateChangeEventHandler = { [weak self] on in
+            DispatchQueue.main.async { self?.vlcPiPActive = on }
+        }
+    }
+#endif
 
     private var timer: Timer?
     private var startedAt = Date()
@@ -156,12 +182,20 @@ final class PlayerModel: ObservableObject {
         inBackground = true
         wasActiveBeforeBackground = (player.isPlaying || buffering) && !paused && errorText == nil && !finished
         guard wasActiveBeforeBackground else { return }
+#if VLC4
+        // Küçük pencere açıkken asla duraklatma
+        if vlcPiPActive { return }
+#endif
         if AppSettings.flag("bg_audio", default: true) {
+#if !VLC4
+            // VLC 3: arka planda görüntü çizilemez, görüntü izi geçici kapatılır.
+            // VLC 4 görüntüyü arka planda kendisi idare ediyor; dönüşte bekleme olmaz.
             let v = player.currentVideoTrackIndex
             if v >= 0 {
                 savedVideoTrack = v
                 player.currentVideoTrackIndex = -1
             }
+#endif
         } else {
             player.pause()
             pausedByBackground = true
@@ -171,6 +205,7 @@ final class PlayerModel: ObservableObject {
     private func enterForeground() {
         inBackground = false
         var videoWasOff = false
+#if !VLC4
         if let v = savedVideoTrack {
             savedVideoTrack = nil
             videoWasOff = true
@@ -186,6 +221,7 @@ final class PlayerModel: ObservableObject {
             // Görüntü yüzeyini yeniden bağla
             if let d = player.drawable { player.drawable = d }
         }
+#endif
         if pausedByBackground {
             pausedByBackground = false
             player.play()
@@ -313,6 +349,9 @@ final class PlayerModel: ObservableObject {
             paused = false
         }
         updateNowPlaying()
+#if VLC4
+        vlcPiP?.invalidatePlaybackState()
+#endif
     }
 
     /// Film/bölümde ileri-geri (saniye)
@@ -326,17 +365,39 @@ final class PlayerModel: ObservableObject {
     func seek(to seconds: Double) {
         guard !isLive, duration > 0 else { return }
         let f = min(max(seconds / duration, 0), 0.999)
+#if VLC4
+        player.position = f
+#else
         player.position = Float(f)
+#endif
         position = seconds
     }
 
     func setAudio(_ id: Int32) {
+#if VLC4
+        let t = player.audioTracks
+        if id < 0 {
+            player.deselectAllAudioTracks()
+        } else if t.indices.contains(Int(id)) {
+            t[Int(id)].isSelectedExclusively = true
+        }
+#else
         player.currentAudioTrackIndex = id
+#endif
         currentAudio = id
     }
 
     func setSubtitle(_ id: Int32) {
+#if VLC4
+        let t = player.textTracks
+        if id < 0 {
+            player.deselectAllTextTracks()
+        } else if t.indices.contains(Int(id)) {
+            t[Int(id)].isSelectedExclusively = true
+        }
+#else
         player.currentVideoSubTitleIndex = id
+#endif
         currentSubtitle = id
     }
 
@@ -429,6 +490,12 @@ final class PlayerModel: ObservableObject {
         case .r169: ratio = "16:9"
         case .r43: ratio = "4:3"
         }
+#if VLC4
+        // VLC 4: doldurmak için kırpma yerine "büyük kenara sığdır" kipi
+        player.videoAspectRatio = ratio.isEmpty ? nil : ratio
+        player.videoFitMode = aspect == .fill ? .larger : .smaller
+        _ = crop
+#else
         // VLC değeri kopyalar; boş metin = varsayılan
         let c = strdup(crop)!
         player.videoCropGeometry = c
@@ -436,6 +503,7 @@ final class PlayerModel: ObservableObject {
         let r = strdup(ratio)!
         player.videoAspectRatio = r
         free(r)
+#endif
     }
 
     // MARK: - Uyku zamanlayıcısı
@@ -509,7 +577,12 @@ final class PlayerModel: ObservableObject {
             errorText = loc("Yayın adresi geçersiz.", "The stream address is invalid.")
             return
         }
-        let media = VLCMedia(url: url)
+        let made: VLCMedia? = VLCMedia(url: url)
+        guard let media = made else {
+            buffering = false
+            errorText = loc("Yayın adresi geçersiz.", "The stream address is invalid.")
+            return
+        }
         let d = UserDefaults.standard
         let buffer = (d.object(forKey: "buffer_ms") as? Int) ?? 1500
         media.addOption(":network-caching=\(buffer)")
@@ -540,6 +613,9 @@ final class PlayerModel: ObservableObject {
             if left != sleepRemaining { sleepRemaining = left }
         }
         if sleepFired { return }
+#if VLC4
+        if vlcPiPActive && ticks % 4 == 0 { vlcPiP?.invalidatePlaybackState() }
+#endif
         if handoffActive {
             if buffering { buffering = false }
             return
@@ -563,11 +639,17 @@ final class PlayerModel: ObservableObject {
             if buffering { buffering = false }
             return
         }
-        switch player.state {
-        case .error:
+        let st = player.state
+#if VLC4
+        // VLC 4'te "bitti" durumu yok: film sonunda durum "durdu" olur
+        let ended = st == .stopped
+#else
+        let ended = st == .ended || st == .stopped
+#endif
+        if st == .error {
             fail(loc("Yayın açılamadı. Kanal şu an yayında olmayabilir.",
                      "Could not open the stream. The channel may be offline right now."))
-        case .ended, .stopped:
+        } else if ended {
             if !isLive && everPlayed {
                 // Film/bölüm bitti
                 buffering = false
@@ -594,10 +676,10 @@ final class PlayerModel: ObservableObject {
                 fail(loc("Yayın açılamadı. Kanal şu an yayında olmayabilir.",
                          "Could not open the stream. The channel may be offline right now."))
             }
-        case .paused:
+        } else if st == .paused {
             if buffering { buffering = false }
             if !isLive { updateTime() }
-        default:
+        } else {
             if !paused && !buffering { buffering = true }
             if (!everPlayed || reconnects > 0) && Date().timeIntervalSince(startedAt) > 25 {
                 player.stop()
@@ -622,10 +704,26 @@ final class PlayerModel: ObservableObject {
     }
 
     func refreshTracks() {
+#if VLC4
+        func opts(_ t: [VLCMediaPlayer.Track]) -> [TrackOption] {
+            var out = [TrackOption(id: -1, name: loc("Kapalı", "Off"))]
+            for (i, tr) in t.enumerated() {
+                let n = tr.trackName
+                out.append(TrackOption(id: Int32(i), name: n.isEmpty ? loc("İz \(i + 1)", "Track \(i + 1)") : n))
+            }
+            return out
+        }
+        let a = player.audioTracks, s = player.textTracks
+        audioTracks = a.isEmpty ? [] : opts(a)
+        subtitleTracks = s.isEmpty ? [] : opts(s)
+        currentAudio = Int32(a.firstIndex(where: { $0.isSelected }) ?? -1)
+        currentSubtitle = Int32(s.firstIndex(where: { $0.isSelected }) ?? -1)
+#else
         audioTracks = PlayerModel.tracks(names: player.audioTrackNames, ids: player.audioTrackIndexes)
         subtitleTracks = PlayerModel.tracks(names: player.videoSubTitlesNames, ids: player.videoSubTitlesIndexes)
         currentAudio = player.currentAudioTrackIndex
         currentSubtitle = player.currentVideoSubTitleIndex
+#endif
     }
 
     private static func tracks(names: [Any], ids: [Any]) -> [TrackOption] {

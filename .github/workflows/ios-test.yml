@@ -1,0 +1,97 @@
+name: iOS test (VLC 4)
+
+# VLC 4'e kontrollü geçiş için ayrı test derlemesi.
+# Ayrı uygulama kimliği (com.seyir.iptv.test) ve adla ("Seyir Test") kurulur; asıl Seyir'e dokunmaz,
+# ikisi yan yana durur. Commit mesajında [vlc4] varsa ya da elle başlatılınca çalışır.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'ios/**'
+      - '.github/workflows/ios-test.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: ios-test-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[vlc4]')
+    runs-on: macos-15
+    timeout-minutes: 50
+    env:
+      VERSION: 0.9.${{ github.run_number }}
+      VLC4: '1'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Araçlar
+        run: |
+          brew install xcodegen
+          which pod || sudo gem install cocoapods
+          xcodebuild -version
+
+      - name: Xcode projesi ve VLCKit 4
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodegen generate
+          pod install --repo-update 2>&1 | tee build.log | tail -n 40
+          grep -A2 "VLCKit" Podfile.lock | head -5
+
+      - name: Derle (imzasız, VLC 4)
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -workspace Seyir.xcworkspace \
+            -scheme Seyir \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build \
+            MARKETING_VERSION="$VERSION" \
+            CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            PRODUCT_BUNDLE_IDENTIFIER="com.seyir.iptv.test" \
+            APP_DISPLAY_NAME="Seyir Test" \
+            SWIFT_ACTIVE_COMPILATION_CONDITIONS="SIDELOAD VLC4" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            build 2>&1 | tee build.log | tail -n 120
+
+      - name: Hata kaydı (yalnız başarısızlıkta)
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          touch ios/build.log
+          { echo "Test (VLC 4) çalıştırma: ${{ github.run_number }}  Commit: ${{ github.sha }}"; echo;
+            grep -E "error:|\*\* BUILD|fatal|\[!\]" ios/build.log | head -n 200;
+            echo; echo "---- son 80 satır ----"; tail -n 80 ios/build.log; } > hata-test.txt
+          gh release delete ios-test-hata --yes --cleanup-tag || true
+          gh release create ios-test-hata hata-test.txt --title "iOS test derleme hatası" --notes "Son başarısız VLC 4 derlemesi" --prerelease
+
+      - name: IPA paketi
+        run: |
+          APP=ios/build/Build/Products/Release-iphoneos/Seyir.app
+          test -d "$APP"
+          /usr/libexec/PlistBuddy -c "Print CFBundleIdentifier" "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print CFBundleDisplayName" "$APP/Info.plist"
+          ls "$APP/Frameworks"
+          mkdir -p out/Payload
+          cp -R "$APP" out/Payload/
+          cd out
+          zip -qry "Seyir-Test-$VERSION.ipa" Payload
+          ls -lh *.ipa
+
+      - name: Sürüm (Releases)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "ios-test-$VERSION" "out/Seyir-Test-$VERSION.ipa" \
+            --title "Seyir Test (VLC 4) $VERSION" \
+            --notes "VLC 4 test sürümü. 'Seyir Test' adıyla ayrı uygulama olarak kurulur." \
+            --prerelease

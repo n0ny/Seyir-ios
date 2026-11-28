@@ -4,7 +4,12 @@ inhibit_all_warnings!
 
 target 'Seyir' do
   # VLC motoru: .ts canlı yayınlar ve .mkv filmler de açılsın diye (AVPlayer açmıyor)
-  pod 'MobileVLCKit', '~> 3.5'
+  # VLC4=1 ile VLC 4 (resim içinde resim her biçimde). Test derlemesi bunu kullanır.
+  if ENV['VLC4'] == '1'
+    pod 'VLCKit', '4.0.0a26'
+  else
+    pod 'MobileVLCKit', '~> 3.5'
+  end
 end
 
 post_install do |installer|

@@ -1,12 +1,30 @@
 import SwiftUI
+#if VLC4
+import VLCKit
+#else
 import MobileVLCKit
+#endif
 
 /// VLC görüntüsünün çizildiği yüzey.
 struct VLCVideoSurface: UIViewRepresentable {
     let player: VLCMediaPlayer
+    /// Verilirse (yalnız VLC 4) bu yüzeyde resim içinde resim açılabilir
+    var pipModel: PlayerModel? = nil
 
     func makeUIView(context: Context) -> UIView {
+#if VLC4
+        let v: UIView
+        if let m = pipModel {
+            let p = VLCPiPView()
+            p.controller = m.vlcPiPMedia
+            p.onReady = { [weak m] c in m?.attachPiP(c) }
+            v = p
+        } else {
+            v = VLCSurfaceView()
+        }
+#else
         let v = UIView()
+#endif
         v.backgroundColor = .black
         v.clipsToBounds = true
         v.isUserInteractionEnabled = false // dokunuşlar SwiftUI denetimlerine gitsin
@@ -240,7 +258,7 @@ struct PlayerScreen: View {
         ZStack {
             Color.black
             AVLayerHost(handoff: handoff)
-            VLCVideoSurface(player: model.player)
+            VLCVideoSurface(player: model.player, pipModel: model)
                 .opacity(handoff.mode == .none ? 1 : 0)
 
             if handoff.mode != .none {
@@ -595,7 +613,7 @@ struct PlayerScreen: View {
                     }
                 }
                 if handoff.pipSupported {
-                    roundButton(handoff.mode == .pip ? "pip.exit" : "pip.enter", size: size,
+                    roundButton(handoff.mode == .pip || model.nativePiPActive ? "pip.exit" : "pip.enter", size: size,
                                 label: loc("Resim içinde resim", "Picture in Picture")) {
                         handoff.togglePiP()
                         scheduleHide()

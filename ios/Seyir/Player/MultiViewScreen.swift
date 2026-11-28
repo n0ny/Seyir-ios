@@ -1,5 +1,9 @@
 import SwiftUI
+#if VLC4
+import VLCKit
+#else
 import MobileVLCKit
+#endif
 
 /// Çoklu ekran: 2–4 kanal aynı anda. Sesi yalnız seçili (çerçeveli) kutu verir; kutuya dokununca ses ona geçer.
 final class MultiEngine: ObservableObject {
@@ -10,7 +14,8 @@ final class MultiEngine: ObservableObject {
         guard players.indices.contains(slot), let u = URL(string: url) else { return }
         let p = players[slot]
         p.stop()
-        let m = VLCMedia(url: u)
+        let made: VLCMedia? = VLCMedia(url: u)
+        guard let m = made else { return }
         let buffer = (UserDefaults.standard.object(forKey: "buffer_ms") as? Int) ?? 1500
         m.addOption(":network-caching=\(buffer)")
         m.addOption(":live-caching=\(buffer)")

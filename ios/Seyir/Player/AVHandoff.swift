@@ -1,6 +1,9 @@
 import SwiftUI
 import AVKit
 import AVFoundation
+#if VLC4
+import VLCKit
+#endif
 
 /// Resim içinde resim ve AirPlay için yayını geçici olarak Apple oynatıcısına (AVPlayer) devreder.
 /// VLC bu ikisini desteklemiyor; HLS (m3u8) kanallar ve mp4 filmler AVPlayer ile açılabilir.
@@ -39,6 +42,13 @@ final class AVHandoff: NSObject, ObservableObject, AVPictureInPictureControllerD
     // MARK: - Resim içinde resim
 
     func togglePiP() {
+#if VLC4
+        // VLC 4: küçük pencereyi VLC kendisi açar, her dosya türünde çalışır
+        if mode == .none, let m = model, let c = m.vlcPiP {
+            if m.vlcPiPActive { c.stopPictureInPicture() } else { c.startPictureInPicture() }
+            return
+        }
+#endif
         if mode == .pip {
             pip?.stopPictureInPicture()
             return
