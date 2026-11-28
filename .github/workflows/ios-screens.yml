@@ -90,7 +90,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           touch ios/build-sim.log
-          grep -E "error:" ios/build-sim.log | head -n 100 > shots-hata.txt || true
+          { echo "Çalıştırma ${{ github.run_number }}"; grep -E "error:" ios/build-sim.log | head -n 100; } > shots-hata.txt || true
           gh release delete ios-ekran --yes --cleanup-tag || true
           FILES=$(ls shots/*.png 2>/dev/null || true)
           gh release create ios-ekran $FILES shots-hata.txt --title "iOS ekran görüntüleri" \
