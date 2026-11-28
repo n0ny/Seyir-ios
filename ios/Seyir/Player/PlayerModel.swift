@@ -109,6 +109,9 @@ final class PlayerModel: ObservableObject {
     private var everPlayed = false
     private var reconnects = 0
     private var ticks = 0
+    /// Oynarken geçen yarım saniyeler (10 sn dolunca istatistiğe yazılır)
+    private var watchHalfSeconds = 0
+    private var lastPlayingReported = false
     private var boostApplied = false
     private var pendingStart: Double
     private var sleepEnd: Date?
@@ -151,6 +154,10 @@ final class PlayerModel: ObservableObject {
     func stop() {
         timer?.invalidate()
         timer = nil
+        if lastPlayingReported {
+            lastPlayingReported = false
+            Task { @MainActor in Telemetry.shared.setPlaying(false) }
+        }
         player.stop()
         for o in observers { NotificationCenter.default.removeObserver(o) }
         observers = []
@@ -602,6 +609,34 @@ final class PlayerModel: ObservableObject {
         updateNowPlaying()
     }
 
+    /// İzleme süresi: uygulama içinde, küçük pencerede ve arka planda (ses) oynarken sayılır.
+    /// İstatistik cihazda kalır; panele yalnız süre gider (Telemetry).
+    private func countWatch() {
+        let playingNow = handoffActive || player.isPlaying
+        if playingNow != lastPlayingReported {
+            lastPlayingReported = playingNow
+            Task { @MainActor in Telemetry.shared.setPlaying(playingNow) }
+        }
+        guard playingNow, let ch = current else { return }
+        watchHalfSeconds += 1
+        guard watchHalfSeconds >= 20 else { return }
+        watchHalfSeconds = 0
+        let kind: WatchKind
+        var title = ch.name
+        if isLive {
+            kind = .live
+        } else if ch.key.hasPrefix("cu:") {
+            // Tekrar izle: kanal adına say
+            kind = .live
+            title = ch.group.components(separatedBy: " · ").first ?? ch.group
+        } else if seriesId != nil {
+            kind = .ser
+        } else {
+            kind = .vod
+        }
+        Task { @MainActor in StatsStore.shared.add(kind, title: title, seconds: 10) }
+    }
+
     private func tick() {
         ticks += 1
         if let end = sleepEnd {
@@ -613,6 +648,7 @@ final class PlayerModel: ObservableObject {
             if left != sleepRemaining { sleepRemaining = left }
         }
         if sleepFired { return }
+        countWatch()
 #if VLC4
         if vlcPiPActive && ticks % 4 == 0 { vlcPiP?.invalidatePlaybackState() }
 #endif

@@ -33,6 +33,11 @@ final class Telemetry {
     private var current: Session?
     private var sending = false
     private var lastOpenSend = Date.distantPast
+    /// Oynatıcı şu an oynuyor mu (küçük pencere ve arka planda ses dahil)
+    private var playing = false
+    /// Uygulama arka plana geçti ama oynatma sürüyor: oturum oynatma bitince kapanır
+    private var endDeferred = false
+    private static let openKey = "telemetry_open"
 
     static var enabled: Bool { AppSettings.flag(enabledKey, default: true) }
 
@@ -51,7 +56,15 @@ final class Telemetry {
     func sessionStart() {
         guard allowed else { return }
         let now = Int(Date().timeIntervalSince1970)
-        if current == nil { current = Session(b: now, s: now) }
+        if current != nil && endDeferred {
+            // Küçük pencereden / arka plandan uygulamaya dönüldü: aynı oturum sürüyor
+            endDeferred = false
+        }
+        if current == nil {
+            // Önceki çalışmada kapanmadan kalan oturum (ör. uygulama arka planda sonlandırıldı)
+            recoverUnfinished()
+            current = Session(b: now, s: now)
+        }
         // "Şu an açık" bilgisi ve bekleyen eski oturumlar (çift çağrıda tek gönderim)
         guard Date().timeIntervalSince(lastOpenSend) > 10 else { return }
         lastOpenSend = Date()
@@ -60,8 +73,37 @@ final class Telemetry {
 
     /// Uygulama arka plana geçti
     func sessionEnd() {
+        guard current != nil else { return }
+        if playing {
+            // Küçük pencerede ya da arka planda izleniyor: oynatma bitince kapat
+            endDeferred = true
+            persistOpen()
+            return
+        }
+        finishCurrent()
+    }
+
+    /// Oynatıcı oynamaya başladı / durdu
+    func setPlaying(_ p: Bool) {
+        playing = p
+        if p && current == nil && allowed && UIApplication.shared.applicationState == .background {
+            // Küçük pencerede duraklatılıp yeniden oynatıldı: yeni oturum, oynatma bitince kapanır
+            let now = Int(Date().timeIntervalSince1970)
+            current = Session(b: now, s: now)
+            endDeferred = true
+            persistOpen()
+            return
+        }
+        if !p && endDeferred {
+            endDeferred = false
+            finishCurrent()
+        }
+    }
+
+    private func finishCurrent() {
         guard var s = current else { return }
         current = nil
+        UserDefaults.standard.removeObject(forKey: Telemetry.openKey)
         guard allowed else { return }
         s.s = Int(Date().timeIntervalSince1970)
         // 3 saniyeden kısa açılışları sayma
@@ -89,6 +131,27 @@ final class Telemetry {
         case .vod: current?.vod += seconds
         case .ser: current?.ser += seconds
         }
+        current?.s = Int(Date().timeIntervalSince1970)
+        // Arka planda iOS uygulamayı sonlandırırsa bu oturum kaybolmasın
+        if endDeferred { persistOpen() }
+    }
+
+    private func persistOpen() {
+        guard let c = current, let d = try? JSONEncoder().encode(c) else { return }
+        UserDefaults.standard.set(d, forKey: Telemetry.openKey)
+    }
+
+    /// Kapanmadan kalmış oturumu son izleme anıyla kapatıp kuyruğa ekler
+    private func recoverUnfinished() {
+        let d = UserDefaults.standard
+        guard let data = d.data(forKey: Telemetry.openKey),
+              let s = try? JSONDecoder().decode(Session.self, from: data) else { return }
+        d.removeObject(forKey: Telemetry.openKey)
+        guard s.s > s.b || s.live + s.vod + s.ser > 0 else { return }
+        var q = loadQueue()
+        q.append(s)
+        if q.count > 300 { q.removeFirst(q.count - 300) }
+        saveQueue(q)
     }
 
     // MARK: - Gönderim
