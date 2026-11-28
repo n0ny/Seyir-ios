@@ -12,6 +12,11 @@ struct SettingsView: View {
     @State private var showAdd = false
     @State private var showPaywall = false
     @State private var confirmClearCache = false
+    @State private var exportDoc: BackupDocument?
+    @State private var showExporter = false
+    @State private var showImporter = false
+    @State private var backupMessage: String?
+    @State private var pendingRestore: Data?
     @State private var toDelete: Playlist?
     @State private var renaming: Playlist?
     @State private var newName = ""
@@ -607,6 +612,70 @@ struct SettingsView: View {
             }
 
             Button {
+                if let data = Backup.make() {
+                    exportDoc = BackupDocument(data: data)
+                    showExporter = true
+                }
+            } label: {
+                Label(loc("Yedekle", "Back up"), systemImage: "square.and.arrow.up")
+                    .foregroundStyle(theme.text)
+            }
+            .listRowBackground(theme.surface)
+            .fileExporter(isPresented: $showExporter, document: exportDoc, contentType: .json,
+                          defaultFilename: Backup.fileName) { result in
+                switch result {
+                case .success: backupMessage = loc("Yedek kaydedildi. Bu dosyada liste şifrelerin de var; kimseyle paylaşma.",
+                                                   "Backup saved. It contains your list passwords; don't share it.")
+                case .failure(let e): backupMessage = e.localizedDescription
+                }
+            }
+
+            Button {
+                showImporter = true
+            } label: {
+                Label(loc("Yedekten geri yükle", "Restore from backup"), systemImage: "square.and.arrow.down")
+                    .foregroundStyle(theme.text)
+            }
+            .listRowBackground(theme.surface)
+            .fileImporter(isPresented: $showImporter, allowedContentTypes: [.json]) { result in
+                switch result {
+                case .success(let url):
+                    let ok = url.startAccessingSecurityScopedResource()
+                    defer { if ok { url.stopAccessingSecurityScopedResource() } }
+                    if let data = try? Data(contentsOf: url) {
+                        pendingRestore = data
+                    } else {
+                        backupMessage = loc("Dosya okunamadı.", "Couldn't read the file.")
+                    }
+                case .failure(let e):
+                    backupMessage = e.localizedDescription
+                }
+            }
+            .alert(loc("Yedek geri yüklensin mi?", "Restore this backup?"),
+                   isPresented: Binding(get: { pendingRestore != nil }, set: { if !$0 { pendingRestore = nil } })) {
+                Button(loc("Geri yükle", "Restore"), role: .destructive) {
+                    guard let data = pendingRestore else { return }
+                    pendingRestore = nil
+                    do {
+                        let n = try Backup.restore(data)
+                        settings.reloadFromDefaults()
+                        lock.reload()
+                        store.reloadFromDisk()
+                        backupMessage = loc("Geri yüklendi: \(n) liste.", "Restored: \(n) lists.")
+                    } catch {
+                        backupMessage = error.localizedDescription
+                    }
+                }
+                Button(loc("Vazgeç", "Cancel"), role: .cancel) { pendingRestore = nil }
+            } message: {
+                Text(loc("Bu cihazdaki listeler, favoriler, kaldığın yerler, kilitler ve ayarlar yedektekilerle değiştirilecek.",
+                         "Lists, favorites, resume positions, locks and settings on this device will be replaced by the backup."))
+            }
+            .alert(backupMessage ?? "", isPresented: Binding(get: { backupMessage != nil }, set: { if !$0 { backupMessage = nil } })) {
+                Button(loc("Tamam", "OK"), role: .cancel) {}
+            }
+
+            Button {
                 showPrivacy = true
             } label: {
                 Label(loc("Gizlilik politikası", "Privacy policy"), systemImage: "hand.raised")
@@ -616,8 +685,8 @@ struct SettingsView: View {
         } header: {
             header(loc("Genel", "General"))
         } footer: {
-            Text(loc("Kanallar ya da logolar güncel değilse veya liste hatalı görünüyorsa önbelleği temizleyin.",
-                     "If channels or logos look outdated or the list looks wrong, clear the cache."))
+            Text(loc("Kanallar ya da logolar güncel değilse veya liste hatalı görünüyorsa önbelleği temizleyin.\n\nYedekle: listeler, favoriler, kaldığın yerler, kilitler ve ayarlar tek dosyaya kaydedilir (Dosyalar, iCloud Drive vb.). Yeni telefona geçince ya da uygulamayı silip kurunca \"Yedekten geri yükle\" ile geri gelir. Dosyada liste şifrelerin de olduğu için kimseyle paylaşma.",
+                     "If channels or logos look outdated or the list looks wrong, clear the cache.\n\nBack up: lists, favorites, resume positions, locks and settings are saved to one file (Files, iCloud Drive, etc.). Restore it on a new phone or after reinstalling. The file contains your list passwords, so don't share it."))
                 .foregroundStyle(theme.textDim)
         }
     }

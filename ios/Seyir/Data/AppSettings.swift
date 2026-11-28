@@ -85,6 +85,23 @@ final class AppSettings: ObservableObject {
 
     var lang: String { language == "system" ? Lang.device : language }
 
+    /// Yedekten geri yükledikten sonra ayarları yeniden oku
+    func reloadFromDefaults() {
+        let d = UserDefaults.standard
+        language = d.string(forKey: "language") ?? "system"
+        themeId = d.string(forKey: "theme") ?? AppTheme.all[0].id
+        resumeOnLaunch = AppSettings.flag("resume_on_launch", default: true)
+        boostDefault = (d.object(forKey: "boost_default") as? Int) ?? 1
+        bufferMs = (d.object(forKey: "buffer_ms") as? Int) ?? 1500
+        liveFormat = d.string(forKey: "live_format") ?? "ts"
+        audioLang = d.string(forKey: "audio_lang") ?? ""
+        autoNext = AppSettings.flag("auto_next", default: true)
+        bgAudio = AppSettings.flag("bg_audio", default: true)
+        epgEnabled = AppSettings.flag("epg_enabled", default: true)
+        epgShift = d.integer(forKey: "epg_shift")
+        onlyWithEPG = d.bool(forKey: "only_with_epg")
+    }
+
     /// Kayıtlı açık/kapalı ayar (yoksa varsayılan). Açılış parametresi "YES/NO" metni de doğru okunur.
     static func flag(_ key: String, default value: Bool) -> Bool {
         UserDefaults.standard.object(forKey: key) == nil ? value : UserDefaults.standard.bool(forKey: key)

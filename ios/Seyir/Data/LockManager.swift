@@ -52,6 +52,14 @@ final class LockManager: ObservableObject {
         hideLocked = UserDefaults.standard.bool(forKey: "hide_locked")
     }
 
+    /// Yedekten geri yükledikten sonra
+    func reload() {
+        hasPin = defaults.string(forKey: "pin_hash") != nil
+        ask = PinAsk(rawValue: defaults.string(forKey: "pin_ask") ?? "") ?? .every
+        hideLocked = defaults.bool(forKey: "hide_locked")
+        lockNow()
+    }
+
     /// Şu an şifre sormadan kilitli içeriğe girilebilir mi?
     var isUnlocked: Bool {
         switch ask {

@@ -53,6 +53,7 @@ struct RootView: View {
         .preferredColorScheme(theme.isDark ? .dark : .light)
         .tint(theme.accent)
         .task {
+            SeyirShortcuts.updateAppShortcutParameters()
             // Ekran görüntüsü kipi (yalnız simülatörde, açılış parametresiyle): -uiDemo YES → demo listesini ekle
             if UserDefaults.standard.bool(forKey: "uiDemo") && store.playlists.isEmpty {
                 let p = Playlist(name: "Demo", kind: .m3u, server: AppStore.demoURL)

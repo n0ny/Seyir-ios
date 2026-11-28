@@ -51,6 +51,19 @@ final class AppStore: ObservableObject {
         }
     }
 
+    /// Yedekten geri yükledikten sonra listeleri diskten yeniden oku
+    func reloadFromDisk() {
+        loadTask?.cancel()
+        playlists = Disk.load([Playlist].self, from: "playlists.json") ?? []
+        let want = UserDefaults.standard.string(forKey: "active_playlist")
+        if let p = playlists.first(where: { $0.id == want }) ?? playlists.first {
+            select(p)
+        } else {
+            activeId = nil
+            apply(LibraryData())
+        }
+    }
+
     // MARK: - Listeler
 
     /// Bağlantıyı dener; başarılıysa kanal, film ve dizileri döndürür (liste eklenmeden önce).
