@@ -151,13 +151,17 @@ final class AnnouncementCenter: ObservableObject {
             c.title = a.title
             c.body = a.lines.isEmpty
                 ? (a.isUpdate ? loc("Yeni sürüm hazır", "A new version is ready") : "")
-                : a.lines.prefix(4).map { "• " + $0 }.joined(separator: "\n")
+                : a.lines.count == 1 ? a.lines[0] : a.lines.prefix(4).map { "• " + $0 }.joined(separator: "\n")
             c.sound = .default
             c.threadIdentifier = "seyir-duyuru"
             c.userInfo = ["duyuru": a.id, "link": a.link, "tur": a.type]
             // Sağda küçük, basılı tutunca büyük görünen lacivert afiş
             if let file = await AnnouncementCenter.bannerFile(a),
-               let att = try? UNNotificationAttachment(identifier: "afis", url: file, options: nil) {
+               let att = try? UNNotificationAttachment(identifier: "afis", url: file, options: [
+                   // Küçük kare önizlemede yazı değil, sağdaki mavi ışıklar görünsün
+                   UNNotificationAttachmentOptionsThumbnailClippingRectKey:
+                       CGRect(x: 0.72, y: 0.2, width: 0.28, height: 0.56).dictionaryRepresentation
+               ]) {
                 c.attachments = [att]
             }
             let req = UNNotificationRequest(identifier: "duyuru-" + a.id, content: c, trigger: nil)
@@ -220,14 +224,14 @@ struct AnnouncementBanner: View {
                     .foregroundStyle(.white)
                     .lineLimit(2)
                     .minimumScaleFactor(0.7)
-                    .frame(maxWidth: 380, alignment: .leading)
+                    .frame(maxWidth: 330, alignment: .leading)
                     .padding(.top, 10)
                 if !a.lines.isEmpty {
                     Text(a.lines.prefix(2).joined(separator: " · "))
                         .font(.system(size: 15, weight: .medium))
                         .foregroundStyle(Color(red: 0xB9 / 255, green: 0xC6 / 255, blue: 0xEA / 255))
                         .lineLimit(1)
-                        .frame(maxWidth: 470, alignment: .leading)
+                        .frame(maxWidth: 330, alignment: .leading)
                         .padding(.top, 8)
                 }
             }
