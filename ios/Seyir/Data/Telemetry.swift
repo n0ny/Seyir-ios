@@ -6,7 +6,7 @@ import Security
 /// isteğe bağlı cihaz adı, uygulamanın açılış/kapanış saatleri ve o oturumda
 /// canlı / film / dizi için toplam izleme süresi.
 /// GÖNDERİLMEYENLER: liste adresi, kullanıcı adı, şifre, kanal/film/dizi adları, konum. Sunucu IP kaydetmez.
-/// Ayarlar > Genel > "Anonim kullanım bildirimi" ile kapatılabilir.
+/// Ayarlar > Cihaz > "Anonim kullanım bildirimi" ile kapatılabilir. Sunucu: seyir/oturum.php
 @MainActor
 final class Telemetry {
     static let shared = Telemetry()
