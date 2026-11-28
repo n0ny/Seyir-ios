@@ -364,6 +364,19 @@ final class PlayerModel: ObservableObject {
         return URL(string: s)
     }
 
+    /// Resim içinde resim / AirPlay neden açılamıyor (kullanıcıya gösterilecek metin)
+    func avUnsupportedReason() -> String {
+        guard let ch = current else { return "" }
+        let path = (URL(string: ch.url)?.path ?? ch.url).lowercased()
+        let ext = (path as NSString).pathExtension.uppercased()
+        if isLive {
+            return loc("Bu kanalın yayın biçimi (\(ext.isEmpty ? "TS" : ext)) Apple'ın oynatıcısında açılmıyor; resim içinde resim bu kanalda kullanılamaz.",
+                       "This channel's stream format (\(ext.isEmpty ? "TS" : ext)) can't be opened by Apple's player, so Picture in Picture isn't available for it.")
+        }
+        return loc("Bu dosya \(ext.isEmpty ? "bu" : ext) biçiminde. Apple'ın oynatıcısı bu biçimi açamadığı için resim içinde resim yalnız MP4 film ve bölümlerde çalışır.",
+                   "This file is \(ext.isEmpty ? "in an unsupported" : ext) format. Apple's player can't open it, so Picture in Picture only works for MP4 movies and episodes.")
+    }
+
     func suspendForHandoff() {
         handoffActive = true
         if isLive { player.stop() } else { player.pause() }

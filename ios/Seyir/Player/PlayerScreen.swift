@@ -154,6 +154,7 @@ struct PlayerScreen: View {
             handoff.observeRoutes()
             model.start()
             if model.isLive, let ch = model.current { store.markWatched(ch) }
+            rememberLastPlay()
             scheduleHide()
         }
         .onDisappear {
@@ -166,6 +167,7 @@ struct PlayerScreen: View {
             model.stop()
         }
         .onChange(of: model.index) { _ in
+            rememberLastPlay()
             if model.isLive {
                 if let ch = model.current { store.markWatched(ch) }
             } else {
@@ -1126,6 +1128,16 @@ struct PlayerScreen: View {
     }
 
     /// Film/bölümde kaldığın yeri kaydet.
+    /// Açılışta kaldığın yerden devam için: film/bölümü hatırla, canlı kanalda unut.
+    private func rememberLastPlay() {
+        guard let ch = model.current, !UserDefaults.standard.bool(forKey: "uiDemo") else { return }
+        if model.isLive || ch.key.hasPrefix("cu:") {
+            LastPlay.clear()
+        } else {
+            LastPlay.save(playlistId: store.activeId, list: model.list, index: model.index, seriesId: model.seriesId)
+        }
+    }
+
     private func saveProgress() {
         guard !model.isLive, let ch = model.current, model.duration > 0 else { return }
         store.saveProgress(key: ch.key, position: model.position, duration: model.duration, seriesId: model.seriesId)

@@ -44,8 +44,7 @@ final class AVHandoff: NSObject, ObservableObject, AVPictureInPictureControllerD
             return
         }
         guard let model, let url = model.avURL() else {
-            message = loc("Bu yayın biçiminde resim içinde resim desteklenmiyor. (Kanallarda Ayarlar > Oynatıcı > Canlı yayın biçimi: HLS deneyin.)",
-                          "Picture in Picture isn't supported for this stream format. (For channels try Settings > Player > Live stream format: HLS.)")
+            message = model?.avUnsupportedReason() ?? ""
             return
         }
         begin(url: url, mode: .pip)

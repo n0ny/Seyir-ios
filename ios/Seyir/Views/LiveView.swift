@@ -227,13 +227,32 @@ struct LiveView: View {
             playing = PlayRequest(list: store.channels, index: 0)
             return
         }
-        guard settings.resumeOnLaunch,
-              let key = store.recents.first,
+        guard settings.resumeOnLaunch else { return }
+        // Son izlenen film/bölüm varsa onu kaldığı saniyeden aç
+        if let req = lastVodRequest() {
+            playing = req
+            return
+        }
+        guard let key = store.recents.first,
               let ch = store.channels.first(where: { $0.key == key }),
               !store.isLocked(ch) else { return }
         let playable = store.channels.filter { !store.isLocked($0) }
         guard let idx = playable.firstIndex(where: { $0.id == ch.id }) else { return }
         playing = PlayRequest(list: playable, index: idx)
+    }
+
+    /// En son film ya da dizi bölümü izlendiyse (ve bitmediyse) onu açacak istek
+    private func lastVodRequest() -> PlayRequest? {
+        guard let lp = LastPlay.load(), lp.playlistId == store.activeId, let ch = lp.current else { return nil }
+        // Bitmiş ya da hiç ilerlememiş içerikte canlıya dön
+        guard let prog = store.progress(for: ch.key), prog.position >= 10 else { return nil }
+        if let sid = lp.seriesId {
+            guard let s = store.series.first(where: { $0.id == sid }), !store.isLocked(s) else { return nil }
+        } else {
+            guard let m = store.movies.first(where: { $0.key == ch.key }), !store.isLocked(m) else { return nil }
+        }
+        return PlayRequest(list: lp.list, index: lp.index, isLive: false,
+                           startAt: prog.position, seriesId: lp.seriesId)
     }
 
     // MARK: - Liste
