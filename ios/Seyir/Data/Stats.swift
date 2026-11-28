@@ -54,6 +54,7 @@ final class StatsStore: ObservableObject {
             m.titles = Dictionary(uniqueKeysWithValues: m.titles.sorted { $0.value > $1.value }.prefix(200).map { ($0.key, $0.value) })
         }
         months[k] = m
+        Telemetry.shared.addWatch(kind, seconds: Int(seconds))
         unsaved += 1
         if unsaved >= 3 { save() }
     }

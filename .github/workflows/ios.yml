@@ -53,6 +53,7 @@ jobs:
             -derivedDataPath build \
             MARKETING_VERSION="$VERSION" \
             CURRENT_PROJECT_VERSION="${{ github.run_number }}" \
+            SEYIR_APP_KEY="${{ secrets.SEYIR_APP_KEY }}" \
             SWIFT_ACTIVE_COMPILATION_CONDITIONS="SIDELOAD" \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             build 2>&1 | tee build.log | tail -n 120

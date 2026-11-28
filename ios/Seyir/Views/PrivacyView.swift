@@ -33,11 +33,19 @@ struct PrivacyView: View {
                         loc("Uygulamayı silince bunların hepsi silinir.", "Deleting the app deletes all of this."),
                     ])
 
-                    card(loc("Bize gönderilen bilgiler", "Data sent to us"), bullets: [
-                        loc("iOS sürümü şu an geliştiriciye hiçbir bilgi göndermez.",
-                            "The iOS version currently sends no data to the developer."),
-                        loc("İleride bu değişirse (ör. anonim cihaz bilgisi) bu sayfa güncellenir ve uygulamada belirtilir.",
-                            "If this changes in the future (e.g. anonymous device info), this page will be updated and noted in the app."),
+                    card(loc("Bize gönderilen bilgiler (anonim)", "Data sent to us (anonymous)"), bullets: [
+                        loc("Uygulamanın ürettiği rastgele bir cihaz kimliği. Adınla, Apple kimliğinle ya da reklam kimliğiyle bağı yoktur.",
+                            "A random device ID created by the app. It is not linked to your name, Apple ID or advertising ID."),
+                        loc("Cihaz türü ve modeli (ör. iPhone 15, iPad Air), iOS sürümü, uygulama sürümü ve dili; Ayarlar'da yazdıysan cihaz adı.",
+                            "Device type and model (e.g. iPhone 15, iPad Air), iOS version, app version and language; the device name if you entered one in Settings."),
+                        loc("Uygulamayı açıp kapattığın saatler ve o sırada canlı yayın, film ve dizi için toplam izleme süresi.",
+                            "When you open and close the app, and the total watching time for live TV, movies and series during that time."),
+                        loc("İzlediğin kanal, film ya da dizinin adı, liste bilgilerin ve konumun gönderilmez. Sunucu IP adresini kaydetmez.",
+                            "The names of channels, movies or series you watch, your list details and your location are not sent. The server does not store IP addresses."),
+                        loc("Amaç: uygulamanın hangi cihazlarda ve ne kadar kullanıldığını görüp geliştirmek. Bilgiler kimseyle paylaşılmaz, satılmaz.",
+                            "Purpose: seeing which devices use the app and how much, to improve it. The data is never shared or sold."),
+                        loc("Ayarlar > Cihaz > \"Anonim kullanım bildirimi\" ile kapatabilirsin. Silinmesini istersen mail@barisguresci.com.tr adresine yaz.",
+                            "You can turn it off in Settings > Device > \"Anonymous usage report\". To have your data deleted, write to mail@barisguresci.com.tr."),
                     ])
 
                     card(loc("Bağlanılan yerler", "Connections"), bullets: [

@@ -38,6 +38,7 @@ struct SettingsView: View {
                     lockSection
                     languageSection
                     generalSection
+                    deviceSection
                     Section {
                         AboutCard()
                             .listRowInsets(EdgeInsets())
@@ -634,6 +635,42 @@ struct SettingsView: View {
         parts.append(loc("Saatler kaymışsa Zaman kaydırma ile düzeltebilirsin. Akış 6 saatte bir kendiliğinden yenilenir.",
                          "If times look off, fix them with Time shift. The guide refreshes itself every 6 hours."))
         return parts.joined(separator: "\n")
+    }
+
+    // MARK: - Cihaz ve anonim bildirim
+
+    @AppStorage(Telemetry.nameKey) private var deviceName = ""
+    @AppStorage(Telemetry.enabledKey) private var usageReport = true
+
+    private var deviceSection: some View {
+        Section {
+            HStack {
+                Label(loc("Cihaz adı", "Device name"), systemImage: "iphone")
+                    .foregroundStyle(theme.text)
+                Spacer()
+                TextField(loc("İsteğe bağlı", "Optional"), text: $deviceName)
+                    .multilineTextAlignment(.trailing)
+                    .foregroundStyle(theme.textDim)
+                    .submitLabel(.done)
+                    .onChange(of: deviceName) { v in
+                        if v.count > 40 { deviceName = String(v.prefix(40)) }
+                    }
+            }
+            .listRowBackground(theme.surface)
+
+            Toggle(isOn: $usageReport) {
+                Label(loc("Anonim kullanım bildirimi", "Anonymous usage report"), systemImage: "chart.bar")
+                    .foregroundStyle(theme.text)
+            }
+            .tint(theme.accent)
+            .listRowBackground(theme.surface)
+        } header: {
+            header(loc("Cihaz", "Device"))
+        } footer: {
+            Text(loc("Açıksa geliştiriciye yalnızca cihaz türü ve modeli, iOS ve uygulama sürümü, yazdıysan cihaz adı, uygulamayı açıp kapattığın saatler ve canlı/film/dizi için toplam izleme süresi gider. İzlediğin kanal, film ya da dizinin adı, liste bilgilerin ve konumun gönderilmez; IP adresi kaydedilmez.",
+                     "When on, only the device type and model, iOS and app version, the device name if you entered one, when you open and close the app, and total watching time for live/movies/series are sent to the developer. Channel, movie or series names, your list details and your location are never sent; IP addresses are not stored."))
+                .foregroundStyle(theme.textDim)
+        }
     }
 
     // MARK: - Genel

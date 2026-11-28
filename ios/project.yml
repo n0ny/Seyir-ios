@@ -19,6 +19,7 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.seyir.iptv
         PRODUCT_NAME: Seyir
         APP_DISPLAY_NAME: Seyir IPTV
+        SEYIR_APP_KEY: ""
         TARGETED_DEVICE_FAMILY: "1,2"
         SWIFT_VERSION: "5.0"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
@@ -31,6 +32,7 @@ targets:
       path: Info.plist
       properties:
         CFBundleDisplayName: $(APP_DISPLAY_NAME)
+        SeyirAppKey: $(SEYIR_APP_KEY)
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleDevelopmentRegion: tr

@@ -26,10 +26,16 @@ struct SeyirApp: App {
                 .environmentObject(lock)
                 .environmentObject(pro)
                 .environmentObject(epg)
+                .onAppear { Telemetry.shared.sessionStart() }
         }
         .onChange(of: scenePhase) { phase in
             // Uygulama arka plana geçince kilit her durumda kapanır
-            if phase == .background { lock.lockNow() }
+            if phase == .background {
+                lock.lockNow()
+                Telemetry.shared.sessionEnd()
+            } else if phase == .active {
+                Telemetry.shared.sessionStart()
+            }
         }
     }
 }
