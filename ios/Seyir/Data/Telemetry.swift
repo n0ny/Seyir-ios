@@ -40,6 +40,8 @@ final class Telemetry {
     private static let openKey = "telemetry_open"
 
     static var enabled: Bool { AppSettings.flag(enabledKey, default: true) }
+    /// Duyurular da aynı sunucu anahtarını kullanır
+    static var appKeyValue: String { appKey }
 
     /// Demo görüntü çekimi ve simülatörde bildirim gönderme
     private var allowed: Bool {

@@ -33,8 +33,10 @@ struct SeyirApp: App {
             if phase == .background {
                 lock.lockNow()
                 Telemetry.shared.sessionEnd()
+                AnnouncementCenter.scheduleBackgroundCheck()
             } else if phase == .active {
                 Telemetry.shared.sessionStart()
+                AnnouncementCenter.shared.check()
             }
         }
     }
@@ -120,6 +122,16 @@ struct MainTabs: View {
         .task(id: epgKey) {
             guard !store.channels.isEmpty else { return }
             epg.ensure(playlist: store.active, url: store.epgURL, channels: store.channels)
+        }
+        // Panelden gönderilen duyuru / yeni sürüm kartı
+        .overlay { AnnouncementOverlay() }
+        .task {
+            // Liste eklendiyse bildirim iznini bir kez sor; açıkken 30 dakikada bir duyuru kontrolü
+            if store.active != nil { AnnouncementCenter.askPermissionOnce() }
+            while !Task.isCancelled {
+                AnnouncementCenter.shared.check(force: true)
+                try? await Task.sleep(nanoseconds: 30 * 60 * 1_000_000_000)
+            }
         }
     }
 }

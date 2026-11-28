@@ -109,6 +109,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        // Duyurular: iOS fırsat buldukça arka planda kontrol eder
+        AnnouncementCenter.registerBackgroundTask()
         return true
     }
 
@@ -121,6 +123,10 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
                                 withCompletionHandler completionHandler: @escaping () -> Void) {
         let info = response.notification.request.content.userInfo
+        if info["duyuru"] != nil {
+            // Duyuru bildirimine dokunuldu: kartı göster
+            Task { @MainActor in AnnouncementCenter.shared.check(force: true) }
+        }
         if let key = info["channelKey"] as? String, let pid = info["playlistId"] as? String {
             DispatchQueue.main.async {
                 NotificationRouter.shared.openChannel = (pid, key)
