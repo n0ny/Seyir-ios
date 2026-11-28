@@ -37,6 +37,8 @@ struct SeyirApp: App {
             } else if phase == .active {
                 Telemetry.shared.sessionStart()
                 AnnouncementCenter.shared.check()
+                // Ayarlardan izin kapatılıp dönüldüyse de fark etsin (24 saat / 5 kez sınırı geçerli)
+                if store.active != nil { Task { await AnnouncementCenter.shared.checkPermission() } }
             }
         }
     }

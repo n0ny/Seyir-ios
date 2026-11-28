@@ -103,10 +103,12 @@ struct MultiViewScreen: View {
         .statusBarHidden(true)
         .persistentSystemOverlays(.hidden)
         .onAppear {
+            Task { @MainActor in AnnouncementCenter.shared.playerOpen += 1 }
             UIApplication.shared.isIdleTimerDisabled = true
             scheduleHide()
         }
         .onDisappear {
+            Task { @MainActor in AnnouncementCenter.shared.playerOpen = max(0, AnnouncementCenter.shared.playerOpen - 1) }
             UIApplication.shared.isIdleTimerDisabled = false
             engine.stopAll()
         }

@@ -31,6 +31,8 @@ final class AnnouncementCenter: ObservableObject {
     @Published private(set) var current: Announcement?
     /// Bildirim izni yok: "Bildirimlere izin ver" kartı (24 saatte bir, en çok 5 kez)
     @Published var askPermission = false
+    /// Açık oynatıcı sayısı: oynatıcı açıkken izin kartı beklesin (arkada kalıp sayılmasın)
+    @Published var playerOpen = 0
     private var askedThisLaunch = false
     private var lastCheck = Date.distantPast
     nonisolated static let permissionKey = "bildirim_izin"
@@ -125,13 +127,24 @@ final class AnnouncementCenter: ObservableObject {
         guard !ok, !askedThisLaunch else { return }
         askedThisLaunch = true
         let d = UserDefaults.standard
-        let count = d.integer(forKey: "izin_pencere_say")
-        let last = d.double(forKey: "izin_pencere_son")
-        let now = Date().timeIntervalSince1970
-        guard count < 5, now - last >= 24 * 60 * 60 else { return }
-        d.set(count + 1, forKey: "izin_pencere_say")
-        d.set(now, forKey: "izin_pencere_son")
+        let count = d.integer(forKey: AnnouncementCenter.cardCountKey)
+        let last = d.double(forKey: AnnouncementCenter.cardLastKey)
+        guard count < 5, Date().timeIntervalSince1970 - last >= 24 * 60 * 60 else { return }
+        // Açılışta oynatıcı açıksa kart onun arkasında bekler; oynatıcı kapanınca görünür.
+        // Sayım kart gerçekten ekrana gelince yapılır (cardShown).
         askPermission = true
+    }
+
+    nonisolated static let cardCountKey = "izin_kart_say"
+    nonisolated static let cardLastKey = "izin_kart_son"
+
+    /// İzin kartı ekrana geldi: 24 saat / 5 kez sayacı
+    func cardShown() {
+        let d = UserDefaults.standard
+        let now = Date().timeIntervalSince1970
+        guard now - d.double(forKey: AnnouncementCenter.cardLastKey) >= 24 * 60 * 60 else { return }
+        d.set(d.integer(forKey: AnnouncementCenter.cardCountKey) + 1, forKey: AnnouncementCenter.cardCountKey)
+        d.set(now, forKey: AnnouncementCenter.cardLastKey)
     }
 
     /// "İzin ver": ilk kez sorulacaksa iOS penceresi, daha önce reddedildiyse Ayarlar
@@ -290,12 +303,13 @@ struct AnnouncementOverlay: View {
                 card(a)
                     .padding(22)
                     .transition(.scale(scale: 0.92).combined(with: .opacity))
-            } else if center.askPermission {
+            } else if center.askPermission && center.playerOpen == 0 {
                 Color.black.opacity(0.55)
                     .ignoresSafeArea()
                     .transition(.opacity)
                 permissionCard
                     .padding(22)
+                    .onAppear { center.cardShown() }
                     .transition(.scale(scale: 0.92).combined(with: .opacity))
             }
         }

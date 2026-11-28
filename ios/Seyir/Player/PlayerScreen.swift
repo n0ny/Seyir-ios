@@ -166,6 +166,7 @@ struct PlayerScreen: View {
         .persistentSystemOverlays(.hidden)
         .background(SystemVolumeHost().frame(width: 1, height: 1).opacity(0.01))
         .onAppear {
+            Task { @MainActor in AnnouncementCenter.shared.playerOpen += 1 }
             originalBrightness = UIScreen.main.brightness
             UIApplication.shared.isIdleTimerDisabled = true
             handoff.model = model
@@ -176,6 +177,7 @@ struct PlayerScreen: View {
             scheduleHide()
         }
         .onDisappear {
+            Task { @MainActor in AnnouncementCenter.shared.playerOpen = max(0, AnnouncementCenter.shared.playerOpen - 1) }
             if let b = originalBrightness { UIScreen.main.brightness = b }
             handoff.stopAll()
             StatsStore.shared.save()
