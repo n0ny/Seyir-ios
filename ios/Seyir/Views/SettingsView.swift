@@ -677,19 +677,25 @@ struct SettingsView: View {
                     .foregroundStyle(theme.text)
             }
             .listRowBackground(theme.surface)
-            .fileImporter(isPresented: $showImporter, allowedContentTypes: [.json]) { result in
-                switch result {
-                case .success(let url):
+            // SwiftUI'nin fileImporter'ı aynı listedeki fileExporter ile çakışıp dosya seçtirmiyordu
+            // (dosyalar gri). UIKit dosya seçicisi kullanılıyor.
+            .sheet(isPresented: $showImporter) {
+                BackupPicker { url in
+                    showImporter = false
+                    guard let url else { return }
                     let ok = url.startAccessingSecurityScopedResource()
                     defer { if ok { url.stopAccessingSecurityScopedResource() } }
-                    if let data = try? Data(contentsOf: url) {
-                        pendingRestore = data
-                    } else {
-                        backupMessage = loc("Dosya okunamadı.", "Couldn't read the file.")
+                    let data = try? Data(contentsOf: url)
+                    // Seçici kapanırken soru penceresi açılamaz; kısa bekle
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                        if let data {
+                            pendingRestore = data
+                        } else {
+                            backupMessage = loc("Dosya okunamadı.", "Couldn't read the file.")
+                        }
                     }
-                case .failure(let e):
-                    backupMessage = e.localizedDescription
                 }
+                .ignoresSafeArea()
             }
             .alert(loc("Yedek geri yüklensin mi?", "Restore this backup?"),
                    isPresented: Binding(get: { pendingRestore != nil }, set: { if !$0 { pendingRestore = nil } })) {
