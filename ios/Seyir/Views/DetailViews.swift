@@ -152,6 +152,25 @@ struct LockToggleButton: View {
     }
 }
 
+/// Favori (yıldız) düğmesi
+struct FavoriteButton: View {
+    @Environment(\.theme) private var theme
+    let on: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: on ? "star.fill" : "star")
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(on ? Color.yellow : theme.text)
+                .frame(width: 52, height: 52)
+                .background(theme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(on ? loc("Favorilerden çıkar", "Remove from favorites") : loc("Favorilere ekle", "Add to favorites"))
+    }
+}
+
 // MARK: - Film
 
 @MainActor
@@ -240,6 +259,8 @@ struct MovieDetailView: View {
                 .buttonStyle(.plain)
                 .accessibilityLabel(loc("Baştan başla", "Start over"))
             }
+
+            FavoriteButton(on: store.isFavorite(movie: movie)) { store.toggleFavorite(movie: movie) }
 
             LockToggleButton(lockKey: LockKey.movie(movie),
                              groupLocked: store.isGroupLocked(.vod, movie.group),
@@ -364,6 +385,8 @@ struct SeriesDetailView: View {
             } else {
                 Spacer()
             }
+            FavoriteButton(on: store.isFavorite(series: series)) { store.toggleFavorite(series: series) }
+
             LockToggleButton(lockKey: LockKey.series(series),
                              groupLocked: store.isGroupLocked(.ser, series.group),
                              pinRequest: $pinRequest)

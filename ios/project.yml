@@ -39,6 +39,7 @@ targets:
         UILaunchScreen:
           UIColorName: LaunchBackground
         UIRequiresFullScreen: false
+        UIBackgroundModes: [audio]
         UIStatusBarStyle: UIStatusBarStyleLightContent
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait

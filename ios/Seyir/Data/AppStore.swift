@@ -180,6 +180,21 @@ final class AppStore: ObservableObject {
         saveState()
     }
 
+    // Film ve dizi favorileri aynı kümede önekle tutulur: "m:" film, "s:" dizi
+    func isFavorite(movie m: VodItem) -> Bool { favorites.contains("m:" + m.key) }
+    func isFavorite(series s: SeriesItem) -> Bool { favorites.contains("s:" + s.id) }
+
+    func toggleFavorite(movie m: VodItem) { toggleFavoriteKey("m:" + m.key) }
+    func toggleFavorite(series s: SeriesItem) { toggleFavoriteKey("s:" + s.id) }
+
+    private func toggleFavoriteKey(_ k: String) {
+        if favorites.contains(k) { favorites.remove(k) } else { favorites.insert(k) }
+        saveState()
+    }
+
+    var favoriteMovies: [VodItem] { movies.filter { favorites.contains("m:" + $0.key) } }
+    var favoriteSeries: [SeriesItem] { series.filter { favorites.contains("s:" + $0.id) } }
+
     var favoriteChannels: [Channel] {
         channels.filter { favorites.contains($0.key) }
     }

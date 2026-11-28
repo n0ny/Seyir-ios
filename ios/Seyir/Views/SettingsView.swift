@@ -444,6 +444,13 @@ struct SettingsView: View {
                 .listRowBackground(theme.surface)
             }
 
+            Toggle(isOn: $settings.bgAudio) {
+                Label(loc("Arka planda sesi sürdür", "Keep audio in background"), systemImage: "speaker.badge.exclamationmark")
+                    .foregroundStyle(theme.text)
+            }
+            .tint(theme.accent)
+            .listRowBackground(theme.surface)
+
             Toggle(isOn: $settings.autoNext) {
                 Label(loc("Sonraki bölümü otomatik başlat", "Autoplay next episode"), systemImage: "forward.end.alt")
                     .foregroundStyle(theme.text)
@@ -453,8 +460,8 @@ struct SettingsView: View {
         } header: {
             header(loc("Oynatıcı", "Player"))
         } footer: {
-            Text(loc("Ses güçlendirici: bazı film ve kanallarda ses düşük çıkıyorsa açın; oynatıcıdaki hoparlör düğmesiyle 1 → 2 → 3 diye kademeli artırabilirsiniz. Yüksek kademede bazı yayınlarda cızırtı olabilir, o zaman bir kademe düşürün. Burada seçtiğiniz kademe oynatıcı açılırken kullanılır.\n\nArabellek: görüntü sık sık takılıyorsa \"Kararlı\" seçin; kanal daha geç açılır ama daha az donar. Canlı yayın biçimi: bazı kanallar açılmıyorsa HLS'yi deneyin.",
-                     "Volume boost: if some movies or channels are too quiet, turn it on; use the speaker button in the player to raise it step by step (1 → 2 → 3). Higher levels may crackle on some streams; lower it one step if so. The level chosen here is used when the player opens.\n\nBuffer: if the picture often stutters, choose \"Stable\"; channels open a little later but freeze less. Live stream format: if some channels don't open, try HLS."))
+            Text(loc("Ses güçlendirici: bazı film ve kanallarda ses düşük çıkıyorsa açın; oynatıcıdaki hoparlör düğmesiyle 1 → 2 → 3 diye kademeli artırabilirsiniz. Yüksek kademede bazı yayınlarda cızırtı olabilir, o zaman bir kademe düşürün. Burada seçtiğiniz kademe oynatıcı açılırken kullanılır.\n\nArabellek: görüntü sık sık takılıyorsa \"Kararlı\" seçin; kanal daha geç açılır ama daha az donar. Canlı yayın biçimi: bazı kanallar açılmıyorsa HLS'yi deneyin.\n\nArka planda sesi sürdür: uygulamadan çıkınca ya da ekran kilitlenince ses devam eder, dönünce görüntü kaldığı yerden sürer; kilit ekranından duraklatıp kanal değiştirebilirsiniz. Kapalıysa oynatma duraklar, dönünce devam eder.",
+                     "Volume boost: if some movies or channels are too quiet, turn it on; use the speaker button in the player to raise it step by step (1 → 2 → 3). Higher levels may crackle on some streams; lower it one step if so. The level chosen here is used when the player opens.\n\nBuffer: if the picture often stutters, choose \"Stable\"; channels open a little later but freeze less. Live stream format: if some channels don't open, try HLS.\n\nKeep audio in background: audio continues when you leave the app or lock the screen, and the picture resumes when you return; you can pause or switch channels from the lock screen. When off, playback pauses and resumes when you return."))
                 .foregroundStyle(theme.textDim)
         }
     }

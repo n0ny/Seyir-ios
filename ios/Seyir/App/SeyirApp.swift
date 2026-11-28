@@ -93,6 +93,9 @@ struct MainTabs: View {
             }
             .tabItem { Label(loc("Diziler", "Series"), systemImage: "play.rectangle.on.rectangle") }
             .tag(2)
+            FavoritesView()
+                .tabItem { Label(loc("Favoriler", "Favorites"), systemImage: "star.fill") }
+                .tag(4)
             SettingsView()
                 .tabItem { Label(loc("Ayarlar", "Settings"), systemImage: "gearshape") }
                 .tag(3)

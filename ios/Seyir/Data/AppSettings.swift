@@ -39,6 +39,10 @@ final class AppSettings: ObservableObject {
     @Published var audioLang: String {
         didSet { defaults.set(audioLang, forKey: "audio_lang") }
     }
+    /// Uygulamadan çıkınca ses devam etsin
+    @Published var bgAudio: Bool {
+        didSet { defaults.set(bgAudio, forKey: "bg_audio") }
+    }
     /// Bölüm bitince sonrakini kendiliğinden başlat
     @Published var autoNext: Bool {
         didSet { defaults.set(autoNext, forKey: "auto_next") }
@@ -72,6 +76,7 @@ final class AppSettings: ObservableObject {
         liveFormat = d.string(forKey: "live_format") ?? "ts"
         audioLang = d.string(forKey: "audio_lang") ?? ""
         autoNext = AppSettings.flag("auto_next", default: true)
+        bgAudio = AppSettings.flag("bg_audio", default: true)
         epgEnabled = AppSettings.flag("epg_enabled", default: true)
         epgShift = d.integer(forKey: "epg_shift")
         onlyWithEPG = d.bool(forKey: "only_with_epg")

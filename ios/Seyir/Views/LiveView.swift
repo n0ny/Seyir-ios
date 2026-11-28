@@ -125,7 +125,7 @@ struct LiveView: View {
     private var chipCounts: [ChannelFilter: Int] {
         var d: [ChannelFilter: Int] = [
             .all: store.channels.count,
-            .favorites: store.favorites.count,
+            .favorites: store.favoriteChannels.count,
             .recents: store.recentChannels.count,
         ]
         for (g, n) in store.groupCounts { d[.group(g)] = n }

@@ -2,6 +2,7 @@ import SwiftUI
 
 enum LibraryFilter: Hashable {
     case all
+    case favorites
     case continueWatching
     case locked
     case group(String)
@@ -76,6 +77,8 @@ struct LibraryView: View {
             HStack(spacing: 8) {
                 chip(.all, loc("Tümü", "All"), icon: "square.grid.2x2",
                      count: isMovies ? store.movies.count : store.series.count)
+                chip(.favorites, loc("Favoriler", "Favorites"), icon: "star.fill",
+                     count: isMovies ? store.favoriteMovies.count : store.favoriteSeries.count)
                 chip(.continueWatching, loc("İzlemeye devam", "Continue watching"), icon: "play.circle",
                      count: isMovies ? store.continueMovies.count : store.continueSeries.count)
                 chip(.locked, loc("Kilitli", "Locked"), icon: "lock.fill", count: nil)
@@ -167,6 +170,7 @@ struct LibraryView: View {
         var base: [VodItem]
         switch filter {
         case .all: base = store.movies
+        case .favorites: base = store.favoriteMovies
         case .continueWatching: base = store.continueMovies
         case .locked: base = store.movies.filter { store.isLocked($0) }
         case .group(let g): base = store.movies.filter { $0.group == g }
@@ -185,6 +189,7 @@ struct LibraryView: View {
         var base: [SeriesItem]
         switch filter {
         case .all: base = store.series
+        case .favorites: base = store.favoriteSeries
         case .continueWatching: base = store.continueSeries
         case .locked: base = store.series.filter { store.isLocked($0) }
         case .group(let g): base = store.series.filter { $0.group == g }
@@ -229,7 +234,8 @@ struct LibraryView: View {
                         ForEach(items) { m in
                             let locked = store.isLocked(m)
                             PosterCard(title: m.name, url: m.posterURL, locked: locked,
-                                       progress: store.progress(for: m.key)?.fraction, badge: nil)
+                                       progress: store.progress(for: m.key)?.fraction, badge: nil,
+                                       favorite: store.isFavorite(movie: m))
                                 .onTapGesture { open(m, locked: locked) }
                         }
                     }
@@ -247,7 +253,8 @@ struct LibraryView: View {
                         ForEach(items) { s in
                             let locked = store.isLocked(s)
                             PosterCard(title: s.name, url: s.posterURL, locked: locked, progress: nil,
-                                       badge: s.episodes.map { loc("\($0.count) bölüm", "\($0.count) ep.") })
+                                       badge: s.episodes.map { loc("\($0.count) bölüm", "\($0.count) ep.") },
+                                       favorite: store.isFavorite(series: s))
                                 .onTapGesture { open(s, locked: locked) }
                         }
                     }
@@ -262,6 +269,9 @@ struct LibraryView: View {
     private var filteredEmpty: some View {
         if !query.trimmed.isEmpty {
             emptyState("magnifyingglass", loc("Sonuç bulunamadı", "No results"), nil)
+        } else if filter == .favorites {
+            emptyState("star", loc("Henüz favori yok", "No favorites yet"),
+                       loc("Detay sayfasındaki yıldıza bas.", "Tap the star on the detail page."))
         } else if filter == .continueWatching {
             emptyState("play.circle", loc("Yarım kalan yok", "Nothing in progress"),
                        loc("İzlemeye başladıkların burada görünür.", "What you start watching appears here."))
@@ -317,6 +327,7 @@ struct PosterCard: View {
     let locked: Bool
     let progress: Double?
     let badge: String?
+    var favorite: Bool = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -356,6 +367,21 @@ struct PosterCard: View {
                         }
                     }
                     .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+
+                if favorite && !locked {
+                    VStack {
+                        HStack {
+                            Spacer()
+                            Image(systemName: "star.fill")
+                                .font(.system(size: 11, weight: .bold))
+                                .foregroundStyle(Color.yellow)
+                                .padding(5)
+                                .background(Color.black.opacity(0.55), in: Circle())
+                                .padding(6)
+                        }
+                        Spacer()
+                    }
                 }
 
                 if let badge {

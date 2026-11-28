@@ -1,4 +1,7 @@
 import Foundation
+import UIKit
+import AVFoundation
+import MediaPlayer
 import MobileVLCKit
 
 struct TrackOption: Identifiable, Hashable {
@@ -56,6 +59,13 @@ final class PlayerModel: ObservableObject {
     private var boostApplied = false
     private var pendingStart: Double
     private var sleepEnd: Date?
+    // Arka plan
+    private var observers: [NSObjectProtocol] = []
+    private var remoteTargets: [(MPRemoteCommand, Any)] = []
+    private var savedVideoTrack: Int32?
+    private var pausedByBackground = false
+    private var wasActiveBeforeBackground = false
+    private var inBackground = false
 
     init(request: PlayRequest) {
         self.list = request.list
@@ -71,17 +81,138 @@ final class PlayerModel: ObservableObject {
     var hasPrevious: Bool { isLive ? canSwitch : index > 0 }
 
     func start() {
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+        try? AVAudioSession.sharedInstance().setActive(true)
         play(at: index)
         timer?.invalidate()
         timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
             self?.tick()
         }
+        observeLifecycle()
+        setupRemoteCommands()
     }
 
     func stop() {
         timer?.invalidate()
         timer = nil
         player.stop()
+        for o in observers { NotificationCenter.default.removeObserver(o) }
+        observers = []
+        for (cmd, token) in remoteTargets { cmd.removeTarget(token) }
+        remoteTargets = []
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = nil
+        UIApplication.shared.endReceivingRemoteControlEvents()
+    }
+
+    // MARK: - Arka plan, kesinti, kilit ekranı
+
+    private func observeLifecycle() {
+        guard observers.isEmpty else { return }
+        let nc = NotificationCenter.default
+        observers.append(nc.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.enterBackground()
+        })
+        observers.append(nc.addObserver(forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.enterForeground()
+        })
+        observers.append(nc.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
+            self?.handleInterruption(note)
+        })
+    }
+
+    /// Ayarlar > Oynatıcı > "Arka planda sesi sürdür" açıksa ses devam eder (görüntü izi geçici kapatılır),
+    /// kapalıysa duraklatılır. Dönünce kaldığı yerden devam eder.
+    private func enterBackground() {
+        inBackground = true
+        wasActiveBeforeBackground = (player.isPlaying || buffering) && !paused && errorText == nil && !finished
+        guard wasActiveBeforeBackground else { return }
+        if AppSettings.flag("bg_audio", default: true) {
+            let v = player.currentVideoTrackIndex
+            if v >= 0 {
+                savedVideoTrack = v
+                player.currentVideoTrackIndex = -1
+            }
+        } else {
+            player.pause()
+            pausedByBackground = true
+        }
+    }
+
+    private func enterForeground() {
+        inBackground = false
+        if let v = savedVideoTrack {
+            savedVideoTrack = nil
+            player.currentVideoTrackIndex = v
+        }
+        if pausedByBackground {
+            pausedByBackground = false
+            player.play()
+        }
+        guard wasActiveBeforeBackground else { return }
+        wasActiveBeforeBackground = false
+        // Arka planda yayın koptuysa ya da hata verdiyse sessizce yeniden bağlan
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
+            guard let self else { return }
+            if !self.player.isPlaying && !self.paused && !self.finished {
+                self.retry()
+            }
+        }
+    }
+
+    /// Telefon araması vb. kesinti bitince devam et
+    private func handleInterruption(_ note: Notification) {
+        guard let info = note.userInfo,
+              let raw = info[AVAudioSessionInterruptionTypeKey] as? UInt,
+              let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
+        if type == .ended {
+            let optsRaw = info[AVAudioSessionInterruptionOptionKey] as? UInt ?? 0
+            if AVAudioSession.InterruptionOptions(rawValue: optsRaw).contains(.shouldResume) && !paused {
+                try? AVAudioSession.sharedInstance().setActive(true)
+                if !player.isPlaying { player.play() }
+            }
+        }
+    }
+
+    private func setupRemoteCommands() {
+        guard remoteTargets.isEmpty else { return }
+        UIApplication.shared.beginReceivingRemoteControlEvents()
+        let c = MPRemoteCommandCenter.shared()
+        func add(_ cmd: MPRemoteCommand, _ handler: @escaping (PlayerModel) -> Void) {
+            cmd.isEnabled = true
+            let token = cmd.addTarget { [weak self] _ in
+                guard let self else { return .commandFailed }
+                handler(self)
+                return .success
+            }
+            remoteTargets.append((cmd, token))
+        }
+        add(c.playCommand) { m in if m.paused || !m.player.isPlaying { m.togglePause() } }
+        add(c.pauseCommand) { m in if m.player.isPlaying { m.togglePause() } }
+        add(c.togglePlayPauseCommand) { m in m.togglePause() }
+        add(c.nextTrackCommand) { m in m.next() }
+        add(c.previousTrackCommand) { m in m.previous() }
+        if !isLive {
+            add(c.skipForwardCommand) { m in m.jump(10) }
+            add(c.skipBackwardCommand) { m in m.jump(-10) }
+            c.skipForwardCommand.preferredIntervals = [10]
+            c.skipBackwardCommand.preferredIntervals = [10]
+        }
+    }
+
+    /// Kilit ekranı / Denetim Merkezi bilgisi
+    private func updateNowPlaying() {
+        guard let ch = current else { return }
+        var info: [String: Any] = [
+            MPMediaItemPropertyTitle: ch.name,
+            MPMediaItemPropertyArtist: ch.groupTitle,
+            MPNowPlayingInfoPropertyIsLiveStream: isLive,
+            MPNowPlayingInfoPropertyPlaybackRate: player.isPlaying ? 1.0 : 0.0,
+        ]
+        if !isLive && duration > 0 {
+            info[MPMediaItemPropertyPlaybackDuration] = duration
+            info[MPNowPlayingInfoPropertyElapsedPlaybackTime] = position
+        }
+        MPNowPlayingInfoCenter.default().nowPlayingInfo = info
     }
 
     func play(at i: Int) {
@@ -137,6 +268,7 @@ final class PlayerModel: ObservableObject {
             player.play()
             paused = false
         }
+        updateNowPlaying()
     }
 
     /// Film/bölümde ileri-geri (saniye)
@@ -251,6 +383,7 @@ final class PlayerModel: ObservableObject {
         pendingStart = 0
         player.media = media
         player.play()
+        updateNowPlaying()
     }
 
     private func tick() {
@@ -274,8 +407,9 @@ final class PlayerModel: ObservableObject {
                 boostApplied = true
             }
             if !isLive { updateTime() }
-            // Ses/altyazı izleri yayın başladıktan sonra gelir; ara ara tazele
-            if audioTracks.isEmpty || ticks % 8 == 0 { refreshTracks() }
+            // Ses/altyazı izleri yayın başladıktan sonra gelir; ara ara tazele (arka planda görüntü izi kapalıyken dokunma)
+            if !inBackground && (audioTracks.isEmpty || ticks % 8 == 0) { refreshTracks() }
+            if ticks % 10 == 0 { updateNowPlaying() }
             return
         }
         if errorText != nil || finished {
