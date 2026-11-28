@@ -611,6 +611,14 @@ struct SettingsView: View {
                          "Copies of channel, movie and series lists, logos and the guide are deleted and downloaded again. Favorites, resume positions and locks are kept."))
             }
 
+            NavigationLink {
+                StatsView()
+            } label: {
+                Label(loc("İzleme istatistikleri", "Watching statistics"), systemImage: "chart.bar.xaxis")
+                    .foregroundStyle(theme.text)
+            }
+            .listRowBackground(theme.surface)
+
             Button {
                 if let data = Backup.make() {
                     exportDoc = BackupDocument(data: data)

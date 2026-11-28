@@ -159,6 +159,7 @@ struct PlayerScreen: View {
         .onDisappear {
             if let b = originalBrightness { UIScreen.main.brightness = b }
             handoff.stopAll()
+            StatsStore.shared.save()
             UIApplication.shared.isIdleTimerDisabled = false
             hideWork?.cancel()
             saveProgress()
@@ -173,6 +174,9 @@ struct PlayerScreen: View {
         }
         .onChange(of: Int(model.position) / 5) { _ in
             saveProgress()
+        }
+        .onReceive(Timer.publish(every: 10, on: .main, in: .common).autoconnect()) { _ in
+            recordStats()
         }
         .onChange(of: handoff.message) { m in
             if let m {
@@ -315,6 +319,22 @@ struct PlayerScreen: View {
                     }
                 }
         )
+    }
+
+    /// İzleme istatistiği (yalnız cihazda): oynarken 10 saniyede bir
+    private func recordStats() {
+        guard let ch = model.current, model.player.isPlaying || handoff.player.rate > 0 else { return }
+        if model.isLive {
+            StatsStore.shared.add(.live, title: ch.name, seconds: 10)
+        } else if ch.key.hasPrefix("cu:") {
+            // Tekrar izle: kanal adına say
+            let name = ch.group.components(separatedBy: " · ").first ?? ch.group
+            StatsStore.shared.add(.live, title: name, seconds: 10)
+        } else if model.seriesId != nil {
+            StatsStore.shared.add(.ser, title: ch.name, seconds: 10)
+        } else {
+            StatsStore.shared.add(.vod, title: ch.name, seconds: 10)
+        }
     }
 
     /// Resim içinde resim / AirPlay sırasında görüntü alanında bilgi

@@ -28,6 +28,7 @@ struct LiveView: View {
     @State private var pinRequest: PinRequest?
     @State private var showPaywall = false
     @State private var showGuide = false
+    @State private var showMulti = false
     @State private var scheduleFor: Channel?
 
     var body: some View {
@@ -63,6 +64,14 @@ struct LiveView: View {
                 }
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button {
+                        showMulti = true
+                    } label: {
+                        Image(systemName: "rectangle.split.2x2")
+                    }
+                    .accessibilityLabel(loc("Çoklu ekran", "Multi-view"))
+                }
+                ToolbarItem(placement: .navigationBarTrailing) {
+                    Button {
                         showGuide = true
                     } label: {
                         Image(systemName: "calendar")
@@ -90,6 +99,10 @@ struct LiveView: View {
                 .environmentObject(lock)
                 .environmentObject(pro)
                 .environmentObject(epg)
+                .environment(\.theme, theme)
+        }
+        .fullScreenCover(isPresented: $showMulti) {
+            MultiViewScreen(channels: store.channels.filter { !store.isLocked($0) })
                 .environment(\.theme, theme)
         }
         .sheet(isPresented: $showGuide) {
