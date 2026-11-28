@@ -204,7 +204,7 @@ final class Telemetry {
         let d = UIDevice.current
         let info = Bundle.main.infoDictionary ?? [:]
         let name = (UserDefaults.standard.string(forKey: nameKey) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        return [
+        var out: [String: Any] = [
             "id": deviceId,
             "tur": d.userInterfaceIdiom == .pad ? "ipad" : "iphone",
             "model": modelIdentifier,
@@ -214,6 +214,11 @@ final class Telemetry {
             "ad": String(name.prefix(40)),
             "dil": Lang.current,
         ]
+        // Bildirim izni (panelde "açık / izin kapalı"); henüz bilinmiyorsa gönderilmez
+        if UserDefaults.standard.object(forKey: AnnouncementCenter.permissionKey) != nil {
+            out["bildirim"] = UserDefaults.standard.bool(forKey: AnnouncementCenter.permissionKey) ? 1 : 0
+        }
+        return out
     }
 
     /// "iPhone16,1" gibi; panelde pazarlama adına çevrilir

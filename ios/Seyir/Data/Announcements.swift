@@ -29,7 +29,11 @@ final class AnnouncementCenter: ObservableObject {
     nonisolated static let taskId = "com.seyir.iptv.duyuru"
 
     @Published private(set) var current: Announcement?
+    /// Bildirim izni yok: "Bildirimlere izin ver" kartı (her açılışta bir kez)
+    @Published var askPermission = false
+    private var askedThisLaunch = false
     private var lastCheck = Date.distantPast
+    nonisolated static let permissionKey = "bildirim_izin"
 
     nonisolated private static let endpoint = URL(string: "https://barisguresci.com.tr/seyir/duyuru.php")!
     nonisolated private static let seenKey = "duyuru_gorulen"
@@ -111,11 +115,31 @@ final class AnnouncementCenter: ObservableObject {
     // MARK: - Bildirim izni ve arka plan
 
     /// Bildirim iznini bir kez sor (ilk duyuru gelmeden önce; liste eklendikten sonra)
-    static func askPermissionOnce() {
-        let d = UserDefaults.standard
-        guard !d.bool(forKey: "duyuru_izin_soruldu"), !d.bool(forKey: "uiDemo") else { return }
-        d.set(true, forKey: "duyuru_izin_soruldu")
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
+    /// İzin durumunu kaydet (panele giden raporda kullanılır); izin yoksa kartı göster
+    func checkPermission() async {
+        guard !UserDefaults.standard.bool(forKey: "uiDemo") else { return }
+        let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+        let ok = status == .authorized || status == .provisional || status == .ephemeral
+        UserDefaults.standard.set(ok, forKey: AnnouncementCenter.permissionKey)
+        if !ok && !askedThisLaunch {
+            askedThisLaunch = true
+            askPermission = true
+        }
+    }
+
+    /// "İzin ver": ilk kez sorulacaksa iOS penceresi, daha önce reddedildiyse Ayarlar
+    func allowNotifications() {
+        askPermission = false
+        Task {
+            let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+            if status == .notDetermined {
+                let ok = (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])) ?? false
+                UserDefaults.standard.set(ok, forKey: AnnouncementCenter.permissionKey)
+                if ok { check(force: true) }
+            } else if let url = URL(string: UIApplication.openNotificationSettingsURLString) {
+                await UIApplication.shared.open(url)
+            }
+        }
     }
 
     /// Arka plan yenilemeyi kaydet (AppDelegate'te, açılışta bir kez)
@@ -259,9 +283,59 @@ struct AnnouncementOverlay: View {
                 card(a)
                     .padding(22)
                     .transition(.scale(scale: 0.92).combined(with: .opacity))
+            } else if center.askPermission {
+                Color.black.opacity(0.55)
+                    .ignoresSafeArea()
+                    .transition(.opacity)
+                permissionCard
+                    .padding(22)
+                    .transition(.scale(scale: 0.92).combined(with: .opacity))
             }
         }
         .animation(.spring(response: 0.35, dampingFraction: 0.85), value: center.current)
+        .animation(.spring(response: 0.35, dampingFraction: 0.85), value: center.askPermission)
+    }
+
+    private var permissionCard: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 14) {
+                    EyeLogo(size: 54)
+                    (Text("Seyir ").foregroundColor(theme.text) + Text("IPTV").foregroundColor(theme.accent))
+                        .font(.title3.weight(.heavy))
+                }
+                Text(loc("🔔 Bildirimlere izin ver", "🔔 Allow notifications"))
+                    .font(.title3.weight(.bold))
+                    .foregroundStyle(theme.text)
+            }
+            .padding(.horizontal, 24)
+            .padding(.top, 26)
+            .padding(.bottom, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                LinearGradient(colors: [theme.accent.opacity(0.30), theme.surface], startPoint: .top, endPoint: .bottom)
+            )
+            Text(loc("Yeni sürüm çıktığında ve önemli bir duyuru olduğunda haberin olsun. Reklam yok, yalnızca önemli haberler.",
+                     "Find out when a new version is out or there's important news. No ads, only what matters."))
+                .font(.subheadline)
+                .foregroundStyle(theme.textDim)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 24)
+                .padding(.top, 10)
+            HStack(spacing: 10) {
+                Button(loc("İzin ver", "Allow")) { center.allowNotifications() }
+                    .buttonStyle(PrimaryButtonStyle())
+                Button(loc("Sonra", "Later")) { center.askPermission = false }
+                    .buttonStyle(SecondaryButtonStyle())
+            }
+            .padding(.horizontal, 24)
+            .padding(.top, 18)
+            .padding(.bottom, 24)
+        }
+        .frame(maxWidth: 520)
+        .background(theme.surface, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).stroke(theme.textDim.opacity(0.25), lineWidth: 1))
+        .shadow(color: .black.opacity(0.4), radius: 30, y: 12)
     }
 
     private func card(_ a: Announcement) -> some View {

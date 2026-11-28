@@ -127,7 +127,7 @@ struct MainTabs: View {
         .overlay { AnnouncementOverlay() }
         .task {
             // Liste eklendiyse bildirim iznini bir kez sor; açıkken 30 dakikada bir duyuru kontrolü
-            if store.active != nil { AnnouncementCenter.askPermissionOnce() }
+            if store.active != nil { await AnnouncementCenter.shared.checkPermission() }
             while !Task.isCancelled {
                 AnnouncementCenter.shared.check(force: true)
                 try? await Task.sleep(nanoseconds: 30 * 60 * 1_000_000_000)
