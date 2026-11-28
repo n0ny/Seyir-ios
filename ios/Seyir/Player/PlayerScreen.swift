@@ -503,7 +503,7 @@ struct PlayerScreen: View {
             .allowsHitTesting(false)
 
             VStack {
-                topBar(compact: compact)
+                topBar(compact: compact, narrow: !landscape && !isPad)
                 Spacer()
                 bottomBar(compact: compact, landscape: landscape)
             }
@@ -516,13 +516,14 @@ struct PlayerScreen: View {
         }
     }
 
-    private func topBar(compact: Bool) -> some View {
+    /// narrow: dikey iPhone — yer dar, logo ve yazılı düğmeler gizlenir
+    private func topBar(compact: Bool, narrow: Bool) -> some View {
         let size: CGFloat = compact ? 36 : 44
         return HStack(alignment: .center, spacing: compact ? 8 : 12) {
             roundButton("chevron.down", size: size, label: loc("Kapat", "Close")) { close() }
 
             if let ch = model.current {
-                if !compact {
+                if !compact && !narrow {
                     ChannelLogo(channel: ch, size: 38)
                 }
                 Button {
@@ -558,6 +559,7 @@ struct PlayerScreen: View {
                     }
                 }
                 .buttonStyle(.plain)
+                .layoutPriority(1)
                 Spacer(minLength: 4)
                 if model.isLive {
                     let fav = store.isFavorite(ch)
@@ -568,18 +570,27 @@ struct PlayerScreen: View {
                         scheduleHide()
                     }
                 } else if model.hasNext {
-                    Button {
-                        model.next()
-                        scheduleHide()
-                    } label: {
-                        Label(loc("Sonraki bölüm", "Next episode"), systemImage: "forward.end.fill")
-                            .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 10)
-                            .background(Color.white.opacity(0.15), in: Capsule())
+                    if narrow || compact {
+                        roundButton("forward.end.fill", size: size, label: loc("Sonraki bölüm", "Next episode")) {
+                            model.next()
+                            scheduleHide()
+                        }
+                    } else {
+                        Button {
+                            model.next()
+                            scheduleHide()
+                        } label: {
+                            Label(loc("Sonraki bölüm", "Next episode"), systemImage: "forward.end.fill")
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                                .fixedSize()
+                                .padding(.horizontal, 14)
+                                .frame(height: size)
+                                .background(Color.white.opacity(0.15), in: Capsule())
+                        }
+                        .buttonStyle(.plain)
                     }
-                    .buttonStyle(.plain)
                 }
                 if handoff.pipSupported {
                     roundButton(handoff.mode == .pip ? "pip.exit" : "pip.enter", size: size,
@@ -659,7 +670,7 @@ struct PlayerScreen: View {
                     Text("\(model.index + 1) / \(model.list.count)")
                         .font(.footnote.monospacedDigit())
                         .foregroundStyle(.white.opacity(0.8))
-                } else if !model.isLive, model.list.count > 1, let ch = model.current, !compact {
+                } else if !model.isLive, model.list.count > 1, let ch = model.current, !compact, landscape || isPad {
                     Text(ch.group)
                         .font(.footnote)
                         .foregroundStyle(.white.opacity(0.8))
