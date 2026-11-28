@@ -170,9 +170,13 @@ final class PlayerModel: ObservableObject {
 
     private func enterForeground() {
         inBackground = false
+        var videoWasOff = false
         if let v = savedVideoTrack {
             savedVideoTrack = nil
+            videoWasOff = true
             player.currentVideoTrackIndex = v
+            // Görüntü yüzeyini yeniden bağla
+            if let d = player.drawable { player.drawable = d }
         }
         if pausedByBackground {
             pausedByBackground = false
@@ -180,10 +184,12 @@ final class PlayerModel: ObservableObject {
         }
         guard wasActiveBeforeBackground else { return }
         wasActiveBeforeBackground = false
-        // Arka planda yayın koptuysa ya da hata verdiyse sessizce yeniden bağlan
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
-            guard let self else { return }
-            if !self.player.isPlaying && !self.paused && !self.finished {
+        // Arka planda yayın koptuysa, hata verdiyse ya da görüntü geri gelmediyse
+        // sessizce yeniden bağlan (film/dizide kaldığı saniyeden devam eder).
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { [weak self] in
+            guard let self, !self.inBackground, !self.handoffActive else { return }
+            if self.paused || self.finished { return }
+            if !self.player.isPlaying || (videoWasOff && !self.player.hasVideoOut) {
                 self.retry()
             }
         }
