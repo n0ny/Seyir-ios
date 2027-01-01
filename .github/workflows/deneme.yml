@@ -4,6 +4,9 @@ on:
     branches: [arastir]
 permissions:
   contents: write
+concurrency:
+  group: deneme
+  cancel-in-progress: true
 jobs:
   ui:
     runs-on: macos-15

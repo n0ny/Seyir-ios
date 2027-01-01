@@ -118,6 +118,9 @@ final class PlayerModel: ObservableObject {
     private var lastPlayingReported = false
     private var boostApplied = false
     private var pendingStart: Double
+    /// VLC 4: kaldığın yere, yayın başlayınca gidilir (saniye; gidilince nil)
+    private var startTarget: Double?
+    private var startTries = 0
     private var sleepEnd: Date?
     private var viewSize: CGSize = .zero
     // Arka plan
@@ -376,6 +379,7 @@ final class PlayerModel: ObservableObject {
     /// Film/bölümde belirli saniyeye git
     func seek(to seconds: Double) {
         guard !isLive, duration > 0 else { return }
+        startTarget = nil
         let f = min(max(seconds / duration, 0), 0.999)
 #if VLC4
         player.position = f
@@ -653,13 +657,23 @@ final class PlayerModel: ObservableObject {
         }
         if isLive {
             media.addOption(":live-caching=\(buffer)")
-        } else if pendingStart > 5 {
+        }
+        startTarget = nil
+        startTries = 0
+        if !isLive && pendingStart > 5 {
             // Kaldığın yerden başla
+#if VLC4
+            // VLC 4'te ":start-time" verilince süre ve konum o andan itibaren sayılıyor: kaydedilen yer
+            // her seferinde geriye kayıyor, başa da sarılamıyordu. Bu yüzden film açılınca o ana gidilir.
+            startTarget = pendingStart
+#else
             media.addOption(":start-time=\(Int(pendingStart))")
+#endif
         }
         pendingStart = 0
         player.media = media
         player.play()
+        goToStart()
         if aspect != .fit { applyAspect() }
         updateNowPlaying()
     }
@@ -781,8 +795,28 @@ final class PlayerModel: ObservableObject {
         }
     }
 
+    private func goToStart() {
+#if VLC4
+        guard let target = startTarget else { return }
+        player.time = VLCTime(int: Int32(target * 1000))
+#endif
+    }
+
     private func updateTime() {
         let t = Double(player.time.intValue) / 1000
+        if let target = startTarget {
+            // Kaldığın yere varana kadar ekrandaki konum değişmez (yanlış yer kaydedilmesin)
+            if abs(t - target) < 10 {
+                startTarget = nil
+            } else if startTries < 12 {
+                startTries += 1
+                if startTries % 3 == 0 { goToStart() }
+                return
+            } else {
+                // Sunucu ileri sarmaya izin vermiyor: baştan oynar
+                startTarget = nil
+            }
+        }
         if t >= 0 { position = t }
         if let m = player.media as VLCMedia? {
             let len = Double(m.length.intValue) / 1000

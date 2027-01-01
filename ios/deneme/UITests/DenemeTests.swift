@@ -231,6 +231,12 @@ final class DenemeTests: XCTestCase {
         captions()
         shot("49-iz-korundu")
         app.buttons["Tamam"].tap(); wait(1)
+        if !app.buttons["Kapat"].isHittable { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).tap(); wait(0.6) }
+        app.buttons["Kapat"].tap(); wait(1.5)
+        shot("49-film-sayfasi")
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Devam et'")).firstMatch.tap(); wait(6)
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).tap(); wait(0.5)
+        shot("49-kaldigi-yerden")
     }
 
     func test5Dosya() {
