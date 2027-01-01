@@ -337,7 +337,7 @@ final class DenemeTests: XCTestCase {
         tab("Ayarlar")
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Deneme' OR label BEGINSWITH '127'")).firstMatch.tap(); wait(3)
         tab("Canlı")
-        for i in 0..<3 { app.buttons["Favorilere ekle"].element(boundBy: i).tap(); wait(0.4) }
+        for i in 0..<3 { app.buttons.matching(NSPredicate(format: "label == 'Favorilere ekle'")).element(boundBy: i).tap(); wait(0.4) }
         tab("Filmler"); wait(1)
         app.staticTexts["Mavi Hat"].firstMatch.tap(); wait(2)
         app.buttons["Favorilere ekle"].firstMatch.tap(); wait(0.5)
