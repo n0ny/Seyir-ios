@@ -2,6 +2,8 @@ name: iOS deneme
 on:
   push:
     branches: [arastir]
+permissions:
+  contents: write
 jobs:
   ui:
     runs-on: macos-15
@@ -46,9 +48,11 @@ jobs:
           mkdir -p shots; cp build.log test.log /tmp/sunucu.log shots/ 2>/dev/null || true
           find ~/Library/Logs/DiagnosticReports -name "Seyir*" -exec cp {} shots/ \; || true
           ls shots | head -80
-      - uses: actions/upload-artifact@v4
+      - name: Yükle
         if: always()
-        with:
-          name: shots
-          path: ios/shots
-          retention-days: 3
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          cd ios/shots; for f in *.png; do sips -Z 1400 "$f" >/dev/null || true; done; zip -qr ../goruntuler.zip .
+          gh release delete ios-ekran --yes --cleanup-tag || true
+          gh release create ios-ekran ../goruntuler.zip --title "iOS ekran görüntüleri" --notes "Simülatör denemesi" --prerelease

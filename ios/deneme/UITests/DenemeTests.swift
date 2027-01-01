@@ -68,10 +68,18 @@ final class DenemeTests: XCTestCase {
         let eyes = app.buttons.matching(NSPredicate(format: "label == 'Gizle'"))
         print("ADIM göz sayısı \(eyes.count)")
         eyes.element(boundBy: 2).tap(); wait(0.8)
-        let handles = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Yeniden Sırala' OR label BEGINSWITH 'Reorder'"))
+        let handles = app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS[c] 'sırala' OR label CONTAINS[c] 'reorder'"))
         print("ADIM tutamaç sayısı \(handles.count)")
         if handles.count > 4 {
             handles.element(boundBy: 4).press(forDuration: 0.6, thenDragTo: handles.element(boundBy: 0)); wait(1)
+        }
+        if handles.count <= 4 {
+            // Tutamaç erişilebilirlikte görünmüyorsa satırın sağ ucundan sürükle
+            let rows = app.cells
+            let a = rows.element(boundBy: 5).coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.5))
+            let b = rows.element(boundBy: 2).coordinate(withNormalizedOffset: CGVector(dx: 0.94, dy: 0.2))
+            a.press(forDuration: 0.7, thenDragTo: b); wait(1)
+            print("ADIM elle sürüklendi")
         }
         shot("06-duzenlendi")
         app.buttons["Bitti"].tap(); wait(1.2)
@@ -92,6 +100,9 @@ final class DenemeTests: XCTestCase {
         app.buttons["Sırala"].firstMatch.tap(); wait(1)
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Puan'")).firstMatch.tap(); wait(1.5)
         shot("13-puan")
+        for _ in 0..<4 where !(chip("Dram").exists && chip("Dram").frame.maxX < app.frame.width - 50) {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.215)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.215))); wait(0.8)
+        }
         chip("Dram").press(forDuration: 1.2); wait(1)
         shot("14-film-kategori-menu")
         app.buttons["Gizle"].tap(); wait(1.2)
@@ -120,7 +131,8 @@ final class DenemeTests: XCTestCase {
         shot("22-duzenle-dizi")
         app.navigationBars.buttons.firstMatch.tap(); wait(1)
         for (i, v) in ["Orta", "Küçük"].enumerated() {
-            let p = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Afiş boyutu'")).firstMatch
+            let p = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Afiş boyutu'")).firstMatch
+            if !p.exists { for _ in 0..<6 { app.swipeDown(velocity: 900) }; wait(0.5) }
             ok(scrollTo(p), "Afiş boyutu satırı")
             shot("23-gorunum-\(i)")
             p.tap(); wait(1)
@@ -139,7 +151,7 @@ final class DenemeTests: XCTestCase {
         app.buttons["Yarı saydam"].firstMatch.tap(); wait(0.6)
         shot("27-altyazi-secili")
         app.navigationBars.buttons.firstMatch.tap(); wait(1)
-        let s = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Açılış sayfası'")).firstMatch
+        let s = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Açılış sayfası'")).firstMatch
         ok(scrollTo(s), "Açılış sayfası satırı")
         shot("28-acilis")
         s.tap(); wait(1)
