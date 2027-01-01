@@ -15,6 +15,7 @@ SwiftUI + VLCKit (MobileVLCKit). Android kodundan bağımsızdır; Android derle
 - `Seyir/Player` – VLC oynatıcı ve ekranı
 - `Seyir/Views` – karşılama, liste ekle, canlı kanallar, ayarlar, Hakkında
 - `Seyir/Theme` – 6 tema
+- `Seyir/Resources` – imza yazı tipi (Caveat, OFL; yalnız "Barış Güreşçi" harfleri var)
 - `Seyir/Util` – `loc("Türkçe", "English")`, Türkçe karakter duyarsız arama
 
 ## Gizlilik

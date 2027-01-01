@@ -25,6 +25,20 @@ final class AppStore: ObservableObject {
     @Published private(set) var locks: Set<String> = []
     /// Etkin listenin yayın akışı adresi
     @Published private(set) var epgURL: String?
+    /// Kategori düzeni (sıra ve gizlenenler): "live", "vod", "ser"
+    @Published private(set) var layouts: [String: CategoryLayout] = [:]
+    /// Az önce gizlenen kategori ("Geri al" bandı için)
+    @Published private(set) var justHidden: HiddenCategory?
+    // Film ve dizi sıralaması
+    @Published private(set) var movieSort = LibrarySort(rawValue: UserDefaults.standard.string(forKey: "sort_movies") ?? "") ?? .list
+    @Published private(set) var seriesSort = LibrarySort(rawValue: UserDefaults.standard.string(forKey: "sort_series") ?? "") ?? .list
+    @Published private var sortedMovies: [VodItem]?
+    @Published private var sortedSeries: [SeriesItem]?
+    /// Bu listede anlamlı olan sıralamalar
+    private(set) var movieSortOptions: [LibrarySort] = [.list, .name]
+    private(set) var seriesSortOptions: [LibrarySort] = [.list, .name]
+    private var movieSortRun = 0
+    private var seriesSortRun = 0
 
     private(set) var byKey: [String: Channel] = [:]
     /// Grup başına adet (çiplerde gösterilir)
@@ -80,6 +94,9 @@ final class AppStore: ObservableObject {
             let mv = await moviesTask ?? []
             let sr = await seriesTask ?? []
             return (LibraryData(channels: live, movies: mv, series: sr, epgURL: api.xmltvURL), acc)
+        case .m3u where p.isFile:
+            guard let data = Disk.data(p.fileCopyName) else { throw AppError.fileMissing }
+            return (try readList(data), nil)
         case .m3u:
             guard let url = URL(string: p.server.trimmed), url.scheme != nil else { throw AppError.badAddress }
             let data = try await Net.data(url)
@@ -92,6 +109,26 @@ final class AppStore: ObservableObject {
         }
     }
 
+    /// Dosyadaki listeyi okur; kanal yoksa hata verir
+    nonisolated static func readList(_ data: Data) throws -> LibraryData {
+        let text = M3UParser.text(from: data)
+        let all = M3UParser.parse(text)
+        if all.isEmpty { throw AppError.notList }
+        var lib = M3UParser.split(all)
+        lib.epgURL = M3UParser.headerEPG(text)
+        return lib
+    }
+
+    /// Dosyadan eklenen listenin dosyasını değiştirir. Yeni dosya okunamazsa eski liste aynen kalır.
+    func replaceFile(of p: Playlist, data: Data, name: String) async throws {
+        _ = try await Task.detached(priority: .userInitiated) { try AppStore.readList(data) }.value
+        guard let i = playlists.firstIndex(where: { $0.id == p.id }) else { return }
+        try Disk.saveData(data, to: p.fileCopyName)
+        playlists[i].server = Playlist.fileScheme + name
+        Disk.save(playlists, to: "playlists.json")
+        if activeId == p.id { reload() } else { Disk.removeCache(cacheName(p)) }
+    }
+
     func add(_ p: Playlist, library: LibraryData, account acc: AccountInfo?) {
         playlists.append(p)
         Disk.save(playlists, to: "playlists.json")
@@ -101,6 +138,9 @@ final class AppStore: ObservableObject {
     func select(_ p: Playlist, prefetched: LibraryData? = nil, account acc: AccountInfo? = nil) {
         loadTask?.cancel()
         activeId = p.id
+        sortedMovies = nil
+        sortedSeries = nil
+        justHidden = nil
         UserDefaults.standard.set(p.id, forKey: "active_playlist")
         restoreState(for: p)
         loadError = nil
@@ -119,6 +159,7 @@ final class AppStore: ObservableObject {
         playlists.removeAll { $0.id == p.id }
         Disk.save(playlists, to: "playlists.json")
         Disk.remove("state-\(p.id).json")
+        if p.isFile { Disk.remove(p.fileCopyName) }
         Disk.removeCache(cacheName(p))
         if activeId == p.id {
             loadTask?.cancel()
@@ -129,6 +170,8 @@ final class AppStore: ObservableObject {
             progress = [:]
             lastEpisode = [:]
             locks = []
+            layouts = [:]
+            justHidden = nil
             if let first = playlists.first {
                 select(first)
             } else {
@@ -205,8 +248,8 @@ final class AppStore: ObservableObject {
         saveState()
     }
 
-    var favoriteMovies: [VodItem] { movies.filter { favorites.contains("m:" + $0.key) } }
-    var favoriteSeries: [SeriesItem] { series.filter { favorites.contains("s:" + $0.id) } }
+    var favoriteMovies: [VodItem] { moviesInOrder.filter { favorites.contains("m:" + $0.key) } }
+    var favoriteSeries: [SeriesItem] { seriesInOrder.filter { favorites.contains("s:" + $0.id) } }
 
     var favoriteChannels: [Channel] {
         channels.filter { favorites.contains($0.key) }
@@ -214,6 +257,142 @@ final class AppStore: ObservableObject {
 
     var recentChannels: [Channel] {
         recents.compactMap { byKey[$0] }
+    }
+
+    // MARK: - Kategori düzeni
+
+    func layout(_ k: LibraryKind) -> CategoryLayout { layouts[k.rawValue] ?? CategoryLayout() }
+
+    /// Sağlayıcının sırası
+    func providerGroups(_ k: LibraryKind) -> [String] {
+        switch k {
+        case .live: return groups
+        case .vod: return movieGroups
+        case .ser: return seriesGroups
+        }
+    }
+
+    /// Bir bölümün bütün kategorileri, kullanıcının sırasıyla (gizlenenler dahil)
+    func arrangedGroups(_ k: LibraryKind) -> [String] { layout(k).arrange(providerGroups(k)) }
+
+    /// Çip satırında görünen kategoriler
+    func shownGroups(_ k: LibraryKind, hideLocked: Bool) -> [String] {
+        let hidden = hiddenGroups(k)
+        return arrangedGroups(k).filter { !hidden.contains($0) && !(hideLocked && isGroupLocked(k, $0)) }
+    }
+
+    func hiddenGroups(_ k: LibraryKind) -> Set<String> { Set(layout(k).hidden) }
+
+    func groupCount(_ k: LibraryKind, _ g: String) -> Int {
+        switch k {
+        case .live: return groupCounts[g] ?? 0
+        case .vod: return movieGroupCounts[g] ?? 0
+        case .ser: return seriesGroupCounts[g] ?? 0
+        }
+    }
+
+    /// "Tümü"nde görünen öğe sayısı (gizlenen kategoriler sayılmaz)
+    func shownCount(_ k: LibraryKind) -> Int {
+        let total: Int
+        switch k {
+        case .live: total = channels.count
+        case .vod: total = movies.count
+        case .ser: total = series.count
+        }
+        return total - hiddenGroups(k).reduce(0) { $0 + groupCount(k, $1) }
+    }
+
+    /// "Tümü" listeleri: gizlenen kategoriler olmadan
+    var shownChannels: [Channel] {
+        let hidden = hiddenGroups(.live)
+        return hidden.isEmpty ? channels : channels.filter { !hidden.contains($0.group) }
+    }
+
+    var shownMovies: [VodItem] {
+        let hidden = hiddenGroups(.vod)
+        return hidden.isEmpty ? moviesInOrder : moviesInOrder.filter { !hidden.contains($0.group) }
+    }
+
+    var shownSeries: [SeriesItem] {
+        let hidden = hiddenGroups(.ser)
+        return hidden.isEmpty ? seriesInOrder : seriesInOrder.filter { !hidden.contains($0.group) }
+    }
+
+    func setLayout(_ k: LibraryKind, _ l: CategoryLayout) {
+        guard l != layout(k) else { return }
+        layouts[k.rawValue] = l
+        if let j = justHidden, j.kind == k, !l.hidden.contains(j.name) { justHidden = nil }
+        saveState()
+    }
+
+    func hideGroup(_ k: LibraryKind, _ g: String) {
+        var l = layout(k)
+        guard !l.hidden.contains(g) else { return }
+        l.hidden.append(g)
+        setLayout(k, l)
+        justHidden = HiddenCategory(kind: k, name: g)
+    }
+
+    func showGroup(_ k: LibraryKind, _ g: String) {
+        var l = layout(k)
+        l.hidden.removeAll { $0 == g }
+        setLayout(k, l)
+    }
+
+    func clearJustHidden(_ h: HiddenCategory) { if justHidden == h { justHidden = nil } }
+
+    func moveGroupToFront(_ k: LibraryKind, _ g: String) {
+        var l = layout(k)
+        l.order = [g] + arrangedGroups(k).filter { $0 != g }
+        setLayout(k, l)
+    }
+
+    // MARK: - Sıralama
+
+    /// Filmler seçili sırayla (sıralama bitene kadar listedeki sırayla)
+    var moviesInOrder: [VodItem] { sortedMovies ?? movies }
+    var seriesInOrder: [SeriesItem] { sortedSeries ?? series }
+
+    func sort(_ k: LibraryKind) -> LibrarySort {
+        let s = k == .ser ? seriesSort : movieSort
+        return sortOptions(k).contains(s) ? s : .list
+    }
+
+    func sortOptions(_ k: LibraryKind) -> [LibrarySort] { k == .ser ? seriesSortOptions : movieSortOptions }
+
+    func setSort(_ k: LibraryKind, _ s: LibrarySort) {
+        if k == .ser {
+            seriesSort = s
+            UserDefaults.standard.set(s.rawValue, forKey: "sort_series")
+        } else {
+            movieSort = s
+            UserDefaults.standard.set(s.rawValue, forKey: "sort_movies")
+        }
+        resort(k)
+    }
+
+    /// Büyük listelerde ekran donmasın diye arka planda sıralanır
+    private func resort(_ k: LibraryKind) {
+        let how = sort(k), language = Lang.current
+        if k == .ser {
+            seriesSortRun += 1
+            let run = seriesSortRun, all = series
+            guard how != .list, !all.isEmpty else { sortedSeries = nil; return }
+            Task { [weak self] in
+                let out = await Task.detached(priority: .userInitiated) { LibraryOrder.series(all, how, language: language) }.value
+                guard let self, self.seriesSortRun == run else { return }
+                self.sortedSeries = out
+            }
+        } else {
+            movieSortRun += 1
+            let run = movieSortRun, all = movies
+            guard how != .list, !all.isEmpty else { sortedMovies = nil; return }
+            Task { [weak self] in
+                let out = await Task.detached(priority: .userInitiated) { LibraryOrder.movies(all, how, language: language) }.value
+                guard let self, self.movieSortRun == run else { return }
+                self.sortedMovies = out
+            }
+        }
     }
 
     // MARK: - Tekrar izle
@@ -324,6 +503,14 @@ final class AppStore: ObservableObject {
         groupCounts = AppStore.counts(lib.channels.map(\.group))
         movieGroupCounts = AppStore.counts(lib.movies.map(\.group))
         seriesGroupCounts = AppStore.counts(lib.series.map(\.group))
+        movieSortOptions = LibraryOrder.options(added: lib.movies.contains { ($0.added ?? 0) > 0 },
+                                                rating: lib.movies.contains { ($0.rating ?? 0) > 0 },
+                                                year: lib.movies.contains { LibraryOrder.yearOf($0.year) != nil })
+        seriesSortOptions = LibraryOrder.options(added: lib.series.contains { ($0.added ?? 0) > 0 },
+                                                 rating: lib.series.contains { ($0.rating ?? 0) > 0 },
+                                                 year: lib.series.contains { LibraryOrder.yearOf($0.year) != nil })
+        resort(.vod)
+        resort(.ser)
     }
 
     private static func counts(_ all: [String]) -> [String: Int] {
@@ -357,14 +544,21 @@ final class AppStore: ObservableObject {
         progress = st.progress ?? [:]
         lastEpisode = st.lastEpisode ?? [:]
         locks = Set(st.locks ?? [])
+        layouts = st.categories ?? [:]
     }
 
     private func saveState() {
         guard let id = activeId else { return }
         let st = PlaylistState(favorites: Array(favorites), recents: recents, account: account,
-                               progress: progress, lastEpisode: lastEpisode, locks: Array(locks))
+                               progress: progress, lastEpisode: lastEpisode, locks: Array(locks),
+                               categories: layouts.isEmpty ? nil : layouts)
         Disk.save(st, to: "state-\(id).json")
     }
+}
+
+struct HiddenCategory: Equatable {
+    let kind: LibraryKind
+    let name: String
 }
 
 /// Basit JSON dosya kaydı. Ayarlar: Application Support (yedeklenmez), kanal önbelleği: Caches.
@@ -409,6 +603,15 @@ enum Disk {
 
     static func saveCache<T: Encodable>(_ value: T, to name: String) {
         write(value, at: cacheDir.appendingPathComponent(name))
+    }
+
+    /// Dosyadan eklenen listelerin kopyası (ham)
+    static func data(_ name: String) -> Data? {
+        try? Data(contentsOf: supportDir.appendingPathComponent(name))
+    }
+
+    static func saveData(_ data: Data, to name: String) throws {
+        try data.write(to: supportDir.appendingPathComponent(name), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 
     static func cacheSize() -> Int {

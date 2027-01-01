@@ -14,6 +14,7 @@ struct LibraryView: View {
     let kind: LibraryKind   // .vod ya da .ser
 
     @EnvironmentObject private var store: AppStore
+    @EnvironmentObject private var settings: AppSettings
     @EnvironmentObject private var lock: LockManager
     @Environment(\.theme) private var theme
 
@@ -22,6 +23,7 @@ struct LibraryView: View {
     @State private var path = NavigationPath()
     @State private var pinRequest: PinRequest?
     @State private var showLockedSection = false
+    @State private var editing: CategoryEditRequest?
 
     private var isMovies: Bool { kind == .vod }
 
@@ -34,6 +36,7 @@ struct LibraryView: View {
                     LockOpenBadge()
                     content
                 }
+                HiddenCategoryBar(kind: kind)
             }
             .navigationTitle(isMovies ? loc("Filmler", "Movies") : loc("Diziler", "Series"))
             .navigationBarTitleDisplayMode(.inline)
@@ -41,6 +44,11 @@ struct LibraryView: View {
                         placement: .navigationBarDrawer(displayMode: .always),
                         prompt: isMovies ? loc("Film ara", "Search movies") : loc("Dizi ara", "Search series"))
             .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    if (isMovies ? store.movies.count : store.series.count) > 1 {
+                        sortMenu.disabled(filter == .continueWatching)
+                    }
+                }
                 ToolbarItem(placement: .navigationBarTrailing) {
                     if store.loading {
                         ProgressView()
@@ -59,6 +67,15 @@ struct LibraryView: View {
             .themedBars(theme)
         }
         .pinSheet($pinRequest, lock: lock, theme: theme)
+        .sheet(item: $editing) { r in
+            CategoryEditorSheet(request: r)
+                .environmentObject(store)
+                .environment(\.theme, theme)
+        }
+        .onChange(of: store.layouts) { _ in
+            // Açık olan kategori gizlendiyse "Tümü"ne dön
+            if case .group(let g) = filter, store.hiddenGroups(kind).contains(g) { filter = .all }
+        }
         .onChange(of: store.activeId) { _ in
             filter = .all
             query = ""
@@ -68,15 +85,30 @@ struct LibraryView: View {
         .onChange(of: lock.unlockedUntil) { _ in closeLockedIfNeeded() }
     }
 
-    // MARK: - Çipler
+    // MARK: - Sıralama
 
-    private var groups: [String] { isMovies ? store.movieGroups : store.seriesGroups }
+    private var sortMenu: some View {
+        let now = store.sort(kind)
+        return Menu {
+            Picker(loc("Sırala", "Sort"), selection: Binding(get: { store.sort(kind) }, set: { store.setSort(kind, $0) })) {
+                ForEach(store.sortOptions(kind)) { s in Text(s.menuLabel).tag(s) }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "arrow.up.arrow.down").font(.caption.weight(.semibold))
+                Text(now == .list ? loc("Sırala", "Sort") : now.label).font(.subheadline.weight(now == .list ? .regular : .semibold)).lineLimit(1)
+            }
+        }
+        .accessibilityLabel(loc("Sırala", "Sort"))
+    }
+
+    // MARK: - Çipler
 
     private var chips: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 chip(.all, loc("Tümü", "All"), icon: "square.grid.2x2",
-                     count: isMovies ? store.movies.count : store.series.count)
+                     count: store.shownCount(kind))
                 chip(.favorites, loc("Favoriler", "Favorites"), icon: "star.fill",
                      count: isMovies ? store.favoriteMovies.count : store.favoriteSeries.count)
                 chip(.continueWatching, loc("İzlemeye devam", "Continue watching"), icon: "play.circle",
@@ -84,7 +116,15 @@ struct LibraryView: View {
                 chip(.locked, loc("Kilitli", "Locked"), icon: "lock.fill", count: nil)
                 ForEach(visibleGroups, id: \.self) { g in
                     chip(.group(g), Channel.groupTitle(g), icon: store.isGroupLocked(kind, g) ? "lock.fill" : nil,
-                         count: (isMovies ? store.movieGroupCounts : store.seriesGroupCounts)[g])
+                         count: store.groupCount(kind, g))
+                        .contentShape(.contextMenuPreview, Capsule())
+                        .contextMenu {
+                            categoryMenuItems(locked: store.isGroupLocked(kind, g),
+                                              edit: { editing = CategoryEditRequest(kind: kind, at: g) },
+                                              front: { store.moveGroupToFront(kind, g) },
+                                              hide: { withAnimation { store.hideGroup(kind, g) } },
+                                              lock: { toggleGroupLock(g) })
+                        }
                 }
             }
             .padding(.leading, 16)
@@ -104,9 +144,22 @@ struct LibraryView: View {
         }
     }
 
-    /// "Kilitli içeriği gizle" açıksa kilitli gruplar çip satırında görünmez.
-    private var visibleGroups: [String] {
-        lock.hideLocked ? groups.filter { !store.isGroupLocked(kind, $0) } : groups
+    /// Kullanıcının sırasıyla; gizlenenler ve ("Kilitli içeriği gizle" açıksa) kilitli gruplar görünmez.
+    private var visibleGroups: [String] { store.shownGroups(kind, hideLocked: lock.hideLocked) }
+
+    private func toggleGroupLock(_ g: String) {
+        let key = LockKey.group(kind, g)
+        if store.hasOwnLock(key) {
+            if lock.isUnlocked {
+                store.setLock(key, false)
+            } else {
+                pinRequest = PinRequest(title: loc("Kilidi kaldırmak için şifre", "PIN to remove the lock")) { store.setLock(key, false) }
+            }
+        } else if lock.hasPin {
+            store.setLock(key, true)
+        } else {
+            pinRequest = PinRequest(title: "") { store.setLock(key, true) }
+        }
     }
 
     private func chip(_ f: LibraryFilter, _ title: String, icon: String?, count: Int?) -> some View {
@@ -169,11 +222,11 @@ struct LibraryView: View {
     private var movieList: [VodItem] {
         var base: [VodItem]
         switch filter {
-        case .all: base = store.movies
+        case .all: base = store.shownMovies
         case .favorites: base = store.favoriteMovies
         case .continueWatching: base = store.continueMovies
-        case .locked: base = store.movies.filter { store.isLocked($0) }
-        case .group(let g): base = store.movies.filter { $0.group == g }
+        case .locked: base = store.moviesInOrder.filter { store.isLocked($0) }
+        case .group(let g): base = store.moviesInOrder.filter { $0.group == g }
         }
         if lock.hideLocked && filter != .locked {
             if case .group(let g) = filter, store.isGroupLocked(.vod, g) {} else {
@@ -188,11 +241,11 @@ struct LibraryView: View {
     private var seriesList: [SeriesItem] {
         var base: [SeriesItem]
         switch filter {
-        case .all: base = store.series
+        case .all: base = store.shownSeries
         case .favorites: base = store.favoriteSeries
         case .continueWatching: base = store.continueSeries
-        case .locked: base = store.series.filter { store.isLocked($0) }
-        case .group(let g): base = store.series.filter { $0.group == g }
+        case .locked: base = store.seriesInOrder.filter { store.isLocked($0) }
+        case .group(let g): base = store.seriesInOrder.filter { $0.group == g }
         }
         if lock.hideLocked && filter != .locked {
             if case .group(let g) = filter, store.isGroupLocked(.ser, g) {} else {
@@ -206,11 +259,10 @@ struct LibraryView: View {
 
     @Environment(\.horizontalSizeClass) private var hSize
 
-    /// iPad'de (geniş ekran) daha büyük afişler
+    /// Ayarlar > Görünüm > Afiş boyutu; iPad'de (geniş ekran) hepsi daha büyük
     private var columns: [GridItem] {
-        hSize == .regular
-            ? [GridItem(.adaptive(minimum: 160, maximum: 220), spacing: 18, alignment: .top)]
-            : [GridItem(.adaptive(minimum: 104, maximum: 170), spacing: 12, alignment: .top)]
+        let g = settings.posterSize.grid(pad: hSize == .regular)
+        return [GridItem(.adaptive(minimum: g.width, maximum: g.width * 1.6), spacing: g.spacing, alignment: .top)]
     }
 
     @ViewBuilder
@@ -235,7 +287,7 @@ struct LibraryView: View {
                             let locked = store.isLocked(m)
                             PosterCard(title: m.name, url: m.posterURL, locked: locked,
                                        progress: store.progress(for: m.key)?.fraction, badge: nil,
-                                       favorite: store.isFavorite(movie: m))
+                                       favorite: store.isFavorite(movie: m), small: settings.posterSize != .large)
                                 .onTapGesture { open(m, locked: locked) }
                         }
                     }
@@ -254,7 +306,7 @@ struct LibraryView: View {
                             let locked = store.isLocked(s)
                             PosterCard(title: s.name, url: s.posterURL, locked: locked, progress: nil,
                                        badge: s.episodes.map { loc("\($0.count) bölüm", "\($0.count) ep.") },
-                                       favorite: store.isFavorite(series: s))
+                                       favorite: store.isFavorite(series: s), small: settings.posterSize != .large)
                                 .onTapGesture { open(s, locked: locked) }
                         }
                     }
@@ -279,7 +331,8 @@ struct LibraryView: View {
             emptyState("lock", loc("Kilitli içerik yok", "No locked content"),
                        loc("Detay sayfasındaki kilit düğmesiyle kilitleyebilirsin.", "Use the lock button on the detail page."))
         } else {
-            emptyState(isMovies ? "film" : "tv", loc("Burada bir şey yok", "Nothing here"), nil)
+            emptyState(isMovies ? "film" : "tv", loc("Burada bir şey yok", "Nothing here"),
+                       store.hiddenGroups(kind).isEmpty ? nil : hiddenCategoriesNote)
         }
     }
 
@@ -328,6 +381,8 @@ struct PosterCard: View {
     let progress: Double?
     let badge: String?
     var favorite: Bool = false
+    /// Küçük afişte yazılar da küçülür
+    var small: Bool = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -395,7 +450,7 @@ struct PosterCard: View {
                 }
             }
             Text(title)
-                .font(.caption.weight(.semibold))
+                .font((small ? Font.caption2 : Font.caption).weight(.semibold))
                 .foregroundStyle(theme.text)
                 .lineLimit(2)
                 .multilineTextAlignment(.leading)

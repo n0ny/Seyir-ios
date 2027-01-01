@@ -121,6 +121,26 @@ struct SettingsView: View {
         }
     }
 
+    /// Dosyadan eklenen listenin dosyasını değiştir; okunamazsa eski liste kalır
+    private func pickListFile(for p: Playlist) {
+        // Basılı tutma menüsü kapandıktan sonra dosya seçiciyi aç
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+            FilePick.openList { file in
+                guard let file else { return }
+                Task {
+                    var text = loc("Liste dosyası değiştirildi.", "The list file was replaced.")
+                    do {
+                        try await store.replaceFile(of: p, data: file.data, name: file.name)
+                    } catch {
+                        text = error.localizedDescription + "\n" + loc("Eski liste duruyor.", "Your old list is still here.")
+                    }
+                    try? await Task.sleep(nanoseconds: 600_000_000)
+                    backupMessage = text
+                }
+            }
+        }
+    }
+
     // MARK: - Listeler
 
     private var listsSection: some View {
@@ -130,7 +150,7 @@ struct SettingsView: View {
                     store.select(p)
                 } label: {
                     HStack(spacing: 12) {
-                        Image(systemName: p.kind == .xtream ? "server.rack" : "link")
+                        Image(systemName: p.kind == .xtream ? "server.rack" : (p.isFile ? "doc.text" : "link"))
                             .foregroundStyle(theme.accent)
                             .frame(width: 26)
                         VStack(alignment: .leading, spacing: 2) {
@@ -162,6 +182,11 @@ struct SettingsView: View {
                     Button { newName = p.name; renaming = p } label: {
                         Label(loc("Yeniden adlandır", "Rename"), systemImage: "pencil")
                     }
+                    if p.isFile {
+                        Button { pickListFile(for: p) } label: {
+                            Label(loc("Dosyayı yeniden seç", "Choose the file again"), systemImage: "doc.badge.arrow.up")
+                        }
+                    }
                     Button(role: .destructive) { toDelete = p } label: {
                         Label(loc("Sil", "Delete"), systemImage: "trash")
                     }
@@ -175,6 +200,16 @@ struct SettingsView: View {
                     .foregroundStyle(theme.accent)
             }
             .listRowBackground(theme.surface)
+
+            if store.active != nil {
+                NavigationLink {
+                    CategoryEditorView()
+                } label: {
+                    Label(loc("Kategorileri düzenle", "Edit categories"), systemImage: "line.3.horizontal.decrease")
+                        .foregroundStyle(theme.text)
+                }
+                .listRowBackground(theme.surface)
+            }
         } header: {
             header(loc("Listeler", "Lists"))
         } footer: {
@@ -184,7 +219,7 @@ struct SettingsView: View {
     }
 
     private func subtitle(for p: Playlist) -> String {
-        var parts: [String] = [p.kind == .xtream ? "Xtream Codes" : "M3U"]
+        var parts: [String] = [p.kindLabel]
         if p.id == store.activeId {
             parts.append(loc("\(formatCount(store.channels.count)) kanal", "\(formatCount(store.channels.count)) channels"))
             if !store.movies.isEmpty {
@@ -237,8 +272,16 @@ struct SettingsView: View {
             }
             .padding(.vertical, 6)
             .listRowBackground(theme.surface)
+
+            Picker(selection: $settings.posterSize) {
+                ForEach(PosterSize.allCases) { Text($0.label).tag($0) }
+            } label: {
+                Label(loc("Afiş boyutu", "Poster size"), systemImage: "square.grid.3x2")
+                    .foregroundStyle(theme.text)
+            }
+            .listRowBackground(theme.surface)
         } header: {
-            header(loc("Tema", "Theme"))
+            header(loc("Görünüm", "Appearance"))
         }
     }
 
@@ -496,6 +539,16 @@ struct SettingsView: View {
                          "For movies and channels with several audio languages, this one is picked first."))
             }
 
+            Section {
+                NavigationLink {
+                    SubtitleLookView()
+                } label: {
+                    Label(loc("Altyazı görünümü", "Subtitle appearance"), systemImage: "captions.bubble")
+                        .foregroundStyle(theme.text)
+                }
+                .listRowBackground(theme.surface)
+            }
+
             if store.active?.kind == .xtream {
                 Section {
                     Picker(selection: Binding(get: { settings.liveFormat }, set: { v in
@@ -703,6 +756,14 @@ struct SettingsView: View {
             .tint(theme.accent)
             .listRowBackground(theme.surface)
 
+            Picker(selection: $settings.startPage) {
+                ForEach(StartPage.allCases) { Text($0.label).tag($0) }
+            } label: {
+                Label(loc("Açılış sayfası", "Start page"), systemImage: "house")
+                    .foregroundStyle(theme.text)
+            }
+            .listRowBackground(theme.surface)
+
             Button {
                 confirmClearCache = true
             } label: {
@@ -791,7 +852,6 @@ struct SettingsView: View {
 
 struct AboutCard: View {
     @Environment(\.theme) private var theme
-    @State private var glow = false
 
     private var version: String {
         Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "0.1"
@@ -799,8 +859,13 @@ struct AboutCard: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            hero
+            AboutIntro(version: loc("Sürüm \(version)", "Version \(version)"))
             VStack(alignment: .leading, spacing: 18) {
+                Text(loc("iPhone için ücretsiz IPTV oynatıcı", "Free IPTV player for iPhone"))
+                    .font(.headline)
+                    .foregroundStyle(theme.text)
+                    .frame(maxWidth: .infinity)
+                    .multilineTextAlignment(.center)
                 badges
                 VStack(alignment: .leading, spacing: 14) {
                     bullet("lock.shield.fill", loc("Liste adresin, kullanıcı adın ve şifren yalnızca bu cihazda saklanır. Hiçbir sunucuya gönderilmez.",
@@ -811,11 +876,11 @@ struct AboutCard: View {
                                             "Every feature is completely free. No locked features, subscriptions or paid versions."))
                     bullet("film.fill", loc("Film ve dizi bilgileri ile afişler servis sağlayıcından gelir.",
                                             "Movie and series details and posters come from your provider."))
+                    bullet("play.circle.fill", loc("Oynatma için VLCKit kullanılır (LGPL 2.1 lisanslı). Kaynak kodu: code.videolan.org/videolan/VLCKit",
+                                                   "Playback uses VLCKit (licensed under LGPL 2.1). Source code: code.videolan.org/videolan/VLCKit"))
                 }
             }
             .padding(20)
-
-            footer
         }
         .background(theme.surface)
         .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
@@ -824,50 +889,6 @@ struct AboutCard: View {
                 .stroke(LinearGradient(colors: [theme.accent.opacity(0.6), theme.accent2.opacity(0.15), .clear],
                                        startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1)
         )
-        .onAppear {
-            withAnimation(.easeInOut(duration: 2.6).repeatForever(autoreverses: true)) { glow = true }
-        }
-    }
-
-    // Üst vitrin: parlayan simge, ad, sürüm
-    private var hero: some View {
-        ZStack {
-            LinearGradient(colors: [theme.accent.opacity(0.35), theme.accent2.opacity(0.18), theme.surface],
-                           startPoint: .top, endPoint: .bottom)
-            Circle()
-                .fill(theme.accent.opacity(0.35))
-                .frame(width: 180, height: 180)
-                .blur(radius: 60)
-                .scaleEffect(glow ? 1.15 : 0.9)
-                .offset(y: -10)
-
-            VStack(spacing: 12) {
-                Image("AppIconImage")
-                    .resizable()
-                    .scaledToFill()
-                    .frame(width: 92, height: 92)
-                    .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(.white.opacity(0.18), lineWidth: 1))
-                    .shadow(color: theme.accent.opacity(glow ? 0.7 : 0.35), radius: glow ? 24 : 14)
-
-                (Text("Seyir ").foregroundColor(theme.text)
-                 + Text("IPTV").foregroundColor(theme.accent))
-                    .font(.system(size: 30, weight: .heavy, design: .rounded))
-
-                Text(loc("iPhone için ücretsiz IPTV oynatıcı", "Free IPTV player for iPhone"))
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(theme.text.opacity(0.85))
-
-                Text(loc("Sürüm \(version)", "Version \(version)"))
-                    .font(.caption.weight(.bold).monospacedDigit())
-                    .foregroundStyle(theme.accent)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 5)
-                    .background(theme.accent.opacity(0.15), in: Capsule())
-            }
-            .padding(.top, 28)
-            .padding(.bottom, 20)
-        }
     }
 
     // Dört eşit rozet
@@ -899,27 +920,6 @@ struct AboutCard: View {
         }
     }
 
-    private var footer: some View {
-        VStack(spacing: 6) {
-            Rectangle()
-                .fill(LinearGradient(colors: [.clear, theme.textDim.opacity(0.35), .clear], startPoint: .leading, endPoint: .trailing))
-                .frame(height: 1)
-                .padding(.horizontal, 24)
-                .padding(.bottom, 10)
-            HStack(spacing: 10) {
-                TurkishFlag(height: 20)
-                Text(loc("Türkiye'de geliştirildi", "Made in Türkiye"))
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(theme.text)
-            }
-            Text("Barış Güreşçi")
-                .font(.custom("SnellRoundhand-Bold", size: 32))
-                .foregroundStyle(theme.accentGradient)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.bottom, 22)
-    }
-
     private func bullet(_ icon: String, _ text: String) -> some View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: icon)
@@ -949,9 +949,9 @@ struct GroupLockView: View {
         ZStack {
             theme.background.ignoresSafeArea()
             List {
-                section(loc("Canlı kanal grupları", "Live channel groups"), kind: .live, groups: store.groups)
-                section(loc("Film grupları", "Movie groups"), kind: .vod, groups: store.movieGroups)
-                section(loc("Dizi grupları", "Series groups"), kind: .ser, groups: store.seriesGroups)
+                section(loc("Canlı kanal grupları", "Live channel groups"), kind: .live, groups: store.arrangedGroups(.live))
+                section(loc("Film grupları", "Movie groups"), kind: .vod, groups: store.arrangedGroups(.vod))
+                section(loc("Dizi grupları", "Series groups"), kind: .ser, groups: store.arrangedGroups(.ser))
             }
             .scrollContentBackground(.hidden)
         }

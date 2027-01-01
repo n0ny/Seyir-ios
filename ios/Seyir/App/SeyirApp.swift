@@ -66,7 +66,13 @@ struct RootView: View {
             SeyirShortcuts.updateAppShortcutParameters()
             // Ekran görüntüsü kipi (yalnız simülatörde, açılış parametresiyle): -uiDemo YES → demo listesini ekle
             if UserDefaults.standard.bool(forKey: "uiDemo") && store.playlists.isEmpty {
-                let p = Playlist(name: "Demo", kind: .m3u, server: AppStore.demoURL)
+                var p = Playlist(name: "Demo", kind: .m3u, server: AppStore.demoURL)
+#if DEBUG
+                // Deneme: -uiXtream http://127.0.0.1:8099
+                if let s = UserDefaults.standard.string(forKey: "uiXtream") {
+                    p = Playlist(name: "Deneme", kind: .xtream, server: s, username: "u", password: "p")
+                }
+#endif
                 if let r = try? await AppStore.fetch(p) {
                     store.add(p, library: r.library, account: r.account)
                 }

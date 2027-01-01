@@ -1,5 +1,41 @@
 import SwiftUI
 
+enum PosterSize: String, CaseIterable, Identifiable {
+    case large, medium, small
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .large: return loc("Büyük", "Large")
+        case .medium: return loc("Orta", "Medium")
+        case .small: return loc("Küçük", "Small")
+        }
+    }
+
+    /// Bir afişin en az genişliği ve aradaki boşluk
+    func grid(pad: Bool) -> (width: CGFloat, spacing: CGFloat) {
+        switch self {
+        case .large: return pad ? (160, 18) : (104, 12)
+        case .medium: return pad ? (124, 16) : (74, 10)
+        case .small: return pad ? (98, 12) : (58, 8)
+        }
+    }
+}
+
+enum StartPage: String, CaseIterable, Identifiable {
+    case live, favorites
+    var id: String { rawValue }
+    /// MainTabs'teki sekme numarası
+    var tab: Int { self == .favorites ? 4 : 0 }
+
+    var label: String {
+        switch self {
+        case .live: return loc("Canlı", "Live")
+        case .favorites: return loc("Favoriler", "Favorites")
+        }
+    }
+}
+
 /// Görünüm ve dil ayarları (cihazda, UserDefaults).
 final class AppSettings: ObservableObject {
     private let defaults = UserDefaults.standard
@@ -48,6 +84,15 @@ final class AppSettings: ObservableObject {
         didSet { defaults.set(autoNext, forKey: "auto_next") }
     }
 
+    /// Filmler ve Diziler'de afişlerin büyüklüğü
+    @Published var posterSize: PosterSize {
+        didSet { defaults.set(posterSize.rawValue, forKey: "poster_size") }
+    }
+    /// Uygulama açılınca ilk görünen sayfa
+    @Published var startPage: StartPage {
+        didSet { defaults.set(startPage.rawValue, forKey: "start_page") }
+    }
+
     // MARK: Yayın akışı
 
     @Published var epgEnabled: Bool {
@@ -80,7 +125,11 @@ final class AppSettings: ObservableObject {
         epgEnabled = AppSettings.flag("epg_enabled", default: true)
         epgShift = d.integer(forKey: "epg_shift")
         onlyWithEPG = d.bool(forKey: "only_with_epg")
+        posterSize = PosterSize(rawValue: d.string(forKey: "poster_size") ?? "") ?? .large
+        startPage = StartPage(rawValue: d.string(forKey: "start_page") ?? "") ?? .live
         Lang.current = (lang == "system") ? Lang.device : lang
+        // Son kanal açılacaksa Canlı'dan başlanır; oynatıcı kapanınca seçilen sayfaya geçilir
+        if !resumeOnLaunch { tab = startPage.tab }
     }
 
     var lang: String { language == "system" ? Lang.device : language }
@@ -100,6 +149,8 @@ final class AppSettings: ObservableObject {
         epgEnabled = AppSettings.flag("epg_enabled", default: true)
         epgShift = d.integer(forKey: "epg_shift")
         onlyWithEPG = d.bool(forKey: "only_with_epg")
+        posterSize = PosterSize(rawValue: d.string(forKey: "poster_size") ?? "") ?? .large
+        startPage = StartPage(rawValue: d.string(forKey: "start_page") ?? "") ?? .live
     }
 
     /// Kayıtlı açık/kapalı ayar (yoksa varsayılan). Açılış parametresi "YES/NO" metni de doğru okunur.

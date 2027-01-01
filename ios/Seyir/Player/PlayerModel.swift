@@ -52,7 +52,11 @@ struct PlayRequest: Identifiable {
 
 /// VLC motoruyla oynatıcı. Ana iş parçacığında kullanılır.
 final class PlayerModel: ObservableObject {
-    let player = VLCMediaPlayer()
+    private(set) var player: VLCMediaPlayer
+    /// Oynatıcı hangi altyazı görünümüyle kuruldu
+    private var appliedLook = SubtitleLook.saved
+    /// Oynatıcı yeniden kurulunca geri seçilecek ses ve altyazı izi
+    private var pendingTracks: (audio: Int32, subtitle: Int32, until: Date)?
     let isLive: Bool
     let seriesId: String?
 
@@ -114,6 +118,9 @@ final class PlayerModel: ObservableObject {
     private var lastPlayingReported = false
     private var boostApplied = false
     private var pendingStart: Double
+    /// VLC 4: kaldığın yere, yayın başlayınca gidilir (saniye; gidilince nil)
+    private var startTarget: Double?
+    private var startTries = 0
     private var sleepEnd: Date?
     private var viewSize: CGSize = .zero
     // Arka plan
@@ -127,6 +134,7 @@ final class PlayerModel: ObservableObject {
     private(set) var handoffActive = false
 
     init(request: PlayRequest) {
+        self.player = PlayerModel.makePlayer(SubtitleLook.saved)
         self.list = request.list
         self.index = request.list.indices.contains(request.index) ? request.index : 0
         self.isLive = request.isLive
@@ -371,6 +379,7 @@ final class PlayerModel: ObservableObject {
     /// Film/bölümde belirli saniyeye git
     func seek(to seconds: Double) {
         guard !isLive, duration > 0 else { return }
+        startTarget = nil
         let f = min(max(seconds / duration, 0), 0.999)
 #if VLC4
         player.position = f
@@ -406,6 +415,55 @@ final class PlayerModel: ObservableObject {
         player.currentVideoSubTitleIndex = id
 #endif
         currentSubtitle = id
+    }
+
+    // MARK: - Altyazı görünümü
+
+    private static func makePlayer(_ look: SubtitleLook?) -> VLCMediaPlayer {
+        let options = look?.vlcOptions ?? []
+        // Hiç dokunulmadıysa oynatıcı eskisi gibi kurulur
+        let custom: VLCMediaPlayer? = options.isEmpty ? nil : VLCMediaPlayer(options: options)
+        let p = custom ?? VLCMediaPlayer()
+#if VLC4
+        if let s = look?.size.scale, s != 1 { p.currentSubTitleFontScale = s }
+#endif
+        return p
+    }
+
+    /// Görünüm penceresi kapanınca: boyut hemen değişir; renk ve arka plan için oynatıcı
+    /// yeniden kurulup yayın kaldığı yerden açılır (seçili ses ve altyazı korunur).
+    func applySubtitleLook() {
+        let look = SubtitleLook.saved
+        guard look != appliedLook else { return }
+        let rebuild = (look?.vlcOptions ?? []) != (appliedLook?.vlcOptions ?? [])
+        appliedLook = look
+        guard rebuild else {
+#if VLC4
+            player.currentSubTitleFontScale = look?.size.scale ?? 1
+#endif
+            return
+        }
+        refreshTracks()
+        let tracks = (audio: currentAudio, subtitle: currentSubtitle, until: Date().addingTimeInterval(20))
+        let hadTracks = !audioTracks.isEmpty || !subtitleTracks.isEmpty
+        if !isLive && position > 5 { pendingStart = position }
+        let surface = player.drawable
+        player.stop()
+        player = PlayerModel.makePlayer(look)
+        player.drawable = surface
+        if let ch = current { open(ch) }
+        pendingTracks = hadTracks ? tracks : nil
+    }
+
+    private func restoreTracks() {
+        guard let t = pendingTracks else { return }
+        if Date() > t.until { pendingTracks = nil; return }
+        let audioReady = t.audio < 0 || audioTracks.contains { $0.id == t.audio }
+        let subtitleReady = t.subtitle < 0 ? !audioTracks.isEmpty : subtitleTracks.contains { $0.id == t.subtitle }
+        guard audioReady && subtitleReady else { return }
+        pendingTracks = nil
+        if t.audio >= 0 && t.audio != currentAudio { setAudio(t.audio) }
+        if t.subtitle != currentSubtitle && !subtitleTracks.isEmpty { setSubtitle(t.subtitle) }
     }
 
     // MARK: - Apple oynatıcısına devir (resim içinde resim, AirPlay)
@@ -579,6 +637,7 @@ final class PlayerModel: ObservableObject {
         position = pendingStart
         duration = 0
 
+        pendingTracks = nil
         guard let url = URL(string: ch.url) else {
             buffering = false
             errorText = loc("Yayın adresi geçersiz.", "The stream address is invalid.")
@@ -598,13 +657,23 @@ final class PlayerModel: ObservableObject {
         }
         if isLive {
             media.addOption(":live-caching=\(buffer)")
-        } else if pendingStart > 5 {
+        }
+        startTarget = nil
+        startTries = 0
+        if !isLive && pendingStart > 5 {
             // Kaldığın yerden başla
+#if VLC4
+            // VLC 4'te ":start-time" verilince süre ve konum o andan itibaren sayılıyor: kaydedilen yer
+            // her seferinde geriye kayıyor, başa da sarılamıyordu. Bu yüzden film açılınca o ana gidilir.
+            startTarget = pendingStart
+#else
             media.addOption(":start-time=\(Int(pendingStart))")
+#endif
         }
         pendingStart = 0
         player.media = media
         player.play()
+        goToStart()
         if aspect != .fit { applyAspect() }
         updateNowPlaying()
     }
@@ -667,7 +736,8 @@ final class PlayerModel: ObservableObject {
             }
             if !isLive { updateTime() }
             // Ses/altyazı izleri yayın başladıktan sonra gelir; ara ara tazele (arka planda görüntü izi kapalıyken dokunma)
-            if !inBackground && (audioTracks.isEmpty || ticks % 8 == 0) { refreshTracks() }
+            if !inBackground && (audioTracks.isEmpty || pendingTracks != nil || ticks % 8 == 0) { refreshTracks() }
+            if pendingTracks != nil { restoreTracks() }
             if ticks % 10 == 0 { updateNowPlaying() }
             return
         }
@@ -725,8 +795,28 @@ final class PlayerModel: ObservableObject {
         }
     }
 
+    private func goToStart() {
+#if VLC4
+        guard let target = startTarget else { return }
+        player.time = VLCTime(int: Int32(target * 1000))
+#endif
+    }
+
     private func updateTime() {
         let t = Double(player.time.intValue) / 1000
+        if let target = startTarget {
+            // Kaldığın yere varana kadar ekrandaki konum değişmez (yanlış yer kaydedilmesin)
+            if abs(t - target) < 10 {
+                startTarget = nil
+            } else if startTries < 12 {
+                startTries += 1
+                if startTries % 3 == 0 { goToStart() }
+                return
+            } else {
+                // Sunucu ileri sarmaya izin vermiyor: baştan oynar
+                startTarget = nil
+            }
+        }
         if t >= 0 { position = t }
         if let m = player.media as VLCMedia? {
             let len = Double(m.length.intValue) / 1000

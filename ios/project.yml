@@ -39,6 +39,9 @@ targets:
         CFBundleLocalizations: [tr, en]
         ITSAppUsesNonExemptEncryption: false
         LSRequiresIPhoneOS: true
+        UIAppFonts: [imza.ttf]
+        # Xcode 26 ile derlenince iOS 26'nın cam görünümüne geçmesin, alışılan tasarım kalsın
+        UIDesignRequiresCompatibility: true
         UILaunchScreen:
           UIColorName: LaunchBackground
         UIRequiresFullScreen: false

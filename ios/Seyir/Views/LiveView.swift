@@ -30,6 +30,9 @@ struct LiveView: View {
     @State private var showGuide = false
     @State private var showMulti = false
     @State private var scheduleFor: Channel?
+    @State private var editing: CategoryEditRequest?
+    /// Açılışta kendiliğinden açılan yayın kapanınca seçilen açılış sayfasına geçilsin
+    @State private var goToStartPage = false
 
     var body: some View {
         let list = visibleChannels
@@ -38,11 +41,15 @@ struct LiveView: View {
                 theme.background.ignoresSafeArea()
                 VStack(spacing: 0) {
                     GroupChips(filter: filter,
-                               groups: lock.hideLocked ? store.groups.filter { !store.isGroupLocked(.live, $0) } : store.groups,
+                               groups: store.shownGroups(.live, hideLocked: lock.hideLocked),
                                lockedGroups: Set(store.groups.filter { store.isGroupLocked(.live, $0) }),
                                showLocked: pro.isPro || !store.locks.isEmpty,
                                counts: chipCounts,
-                               onSelect: select)
+                               onSelect: select,
+                               onEdit: { editing = CategoryEditRequest(kind: .live, at: $0) },
+                               onFront: { store.moveGroupToFront(.live, $0) },
+                               onHide: { g in withAnimation { store.hideGroup(.live, g) } },
+                               onLock: { toggleLock(LockKey.group(.live, $0)) })
                     LockOpenBadge()
                     if let banner = expiryBanner {
                         banner
@@ -52,6 +59,7 @@ struct LiveView: View {
                     }
                     content(list)
                 }
+                HiddenCategoryBar(kind: .live)
             }
             .navigationTitle(store.active?.name ?? "Seyir IPTV")
             .navigationBarTitleDisplayMode(.inline)
@@ -102,7 +110,7 @@ struct LiveView: View {
                 .environment(\.theme, theme)
         }
         .fullScreenCover(isPresented: $showMulti) {
-            MultiViewScreen(channels: store.channels.filter { !store.isLocked($0) })
+            MultiViewScreen(channels: store.shownChannels.filter { !store.isLocked($0) })
                 .environment(\.theme, theme)
         }
         .sheet(isPresented: $showGuide) {
@@ -122,9 +130,23 @@ struct LiveView: View {
                 .environmentObject(store)
                 .environment(\.theme, theme)
         }
+        .sheet(item: $editing) { r in
+            CategoryEditorSheet(request: r)
+                .environmentObject(store)
+                .environment(\.theme, theme)
+        }
         .onChange(of: store.activeId) { _ in
             filter = .all
             query = ""
+        }
+        .onChange(of: store.layouts) { _ in
+            // Açık olan kategori gizlendiyse "Tümü"ne dön
+            if case .group(let g) = filter, store.hiddenGroups(.live).contains(g) { filter = .all }
+        }
+        .onChange(of: playing?.id) { id in
+            guard id == nil, goToStartPage else { return }
+            goToStartPage = false
+            settings.tab = settings.startPage.tab
         }
         .pinSheet($pinRequest, lock: lock, theme: theme)
         .paywall($showPaywall, pro: pro, theme: theme)
@@ -150,7 +172,7 @@ struct LiveView: View {
     /// Çiplerdeki adetler
     private var chipCounts: [ChannelFilter: Int] {
         var d: [ChannelFilter: Int] = [
-            .all: store.channels.count,
+            .all: store.shownCount(.live),
             .favorites: store.favoriteChannels.count,
             .recents: store.recentChannels.count,
         ]
@@ -199,8 +221,7 @@ struct LiveView: View {
         }
     }
 
-    private func toggleLock(_ ch: Channel) {
-        let key = LockKey.channel(ch)
+    private func toggleLock(_ key: String) {
         if store.hasOwnLock(key) {
             if lock.isUnlocked {
                 store.setLock(key, false)
@@ -228,17 +249,24 @@ struct LiveView: View {
             return
         }
         guard settings.resumeOnLaunch else { return }
-        // Son izlenen film/bölüm varsa onu kaldığı saniyeden aç
-        if let req = lastVodRequest() {
-            playing = req
+        guard let req = resumeRequest() else {
+            settings.tab = settings.startPage.tab
             return
         }
+        goToStartPage = settings.startPage != .live
+        playing = req
+    }
+
+    private func resumeRequest() -> PlayRequest? {
+        // Son izlenen film/bölüm varsa onu kaldığı saniyeden aç
+        if let req = lastVodRequest() { return req }
         guard let key = store.recents.first,
               let ch = store.channels.first(where: { $0.key == key }),
-              !store.isLocked(ch) else { return }
-        let playable = store.channels.filter { !store.isLocked($0) }
-        guard let idx = playable.firstIndex(where: { $0.id == ch.id }) else { return }
-        playing = PlayRequest(list: playable, index: idx)
+              !store.isLocked(ch) else { return nil }
+        let hidden = store.hiddenGroups(.live)
+        let playable = store.channels.filter { $0.id == ch.id || (!store.isLocked($0) && !hidden.contains($0.group)) }
+        guard let idx = playable.firstIndex(where: { $0.id == ch.id }) else { return nil }
+        return PlayRequest(list: playable, index: idx)
     }
 
     /// En son film ya da dizi bölümü izlendiyse (ve bitmediyse) onu açacak istek
@@ -260,7 +288,7 @@ struct LiveView: View {
     private var visibleChannels: [Channel] {
         var base: [Channel]
         switch filter {
-        case .all: base = store.channels
+        case .all: base = store.shownChannels
         case .favorites: base = store.favoriteChannels
         case .recents: base = store.recentChannels
         case .locked: base = store.channels.filter { store.isLocked($0) }
@@ -314,7 +342,8 @@ struct LiveView: View {
                 stateView(icon: "lock", title: loc("Kilitli kanal yok", "No locked channels"),
                           detail: loc("Kanala basılı tutup \"Kilitle\"yi seç.", "Long-press a channel and choose \"Lock\"."))
             default:
-                stateView(icon: "tv", title: loc("Kanal yok", "No channels"), detail: nil)
+                stateView(icon: "tv", title: loc("Kanal yok", "No channels"),
+                          detail: store.hiddenGroups(.live).isEmpty ? nil : hiddenCategoriesNote)
             }
         } else {
             if hSize == .regular {
@@ -378,7 +407,7 @@ struct LiveView: View {
                 }
             }
             Button {
-                toggleLock(ch)
+                toggleLock(LockKey.channel(ch))
             } label: {
                 if store.hasOwnLock(LockKey.channel(ch)) {
                     Label(loc("Kilidi kaldır", "Remove lock"), systemImage: "lock.open")
@@ -482,6 +511,10 @@ struct GroupChips: View {
     var showLocked: Bool = true
     var counts: [ChannelFilter: Int] = [:]
     let onSelect: (ChannelFilter) -> Void
+    let onEdit: (String) -> Void
+    let onFront: (String) -> Void
+    let onHide: (String) -> Void
+    let onLock: (String) -> Void
     @Environment(\.theme) private var theme
 
     var body: some View {
@@ -496,6 +529,11 @@ struct GroupChips: View {
                     }
                     ForEach(groups, id: \.self) { g in
                         chip(.group(g), Channel.groupTitle(g), icon: lockedGroups.contains(g) ? "lock.fill" : nil)
+                            .contentShape(.contextMenuPreview, Capsule())
+                            .contextMenu {
+                                categoryMenuItems(locked: lockedGroups.contains(g), edit: { onEdit(g) }, front: { onFront(g) },
+                                                  hide: { onHide(g) }, lock: { onLock(g) })
+                            }
                     }
                 }
                 .padding(.leading, 16)
