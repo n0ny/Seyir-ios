@@ -1,0 +1,27 @@
+include:
+  - project.yml
+targets:
+  SeyirUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: deneme/UITests
+    dependencies:
+      - target: Seyir
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.seyir.iptv.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: Seyir
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGNING_ALLOWED: NO
+schemes:
+  Deneme:
+    build:
+      targets:
+        Seyir: all
+        SeyirUITests: [test]
+    test:
+      config: Debug
+      targets: [SeyirUITests]

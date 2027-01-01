@@ -16,7 +16,8 @@ enum Backup {
     /// Yedeğe giren ayar anahtarları (PIN özeti dahil: geri yüklenince kilitler korunsun)
     static let settingKeys = ["theme", "language", "boost_default", "buffer_ms", "live_format", "audio_lang",
                               "auto_next", "bg_audio", "epg_enabled", "epg_shift", "only_with_epg",
-                              "resume_on_launch", "aspect_mode", "hide_locked", "pin_ask", "pin_hash", "pin_salt"]
+                              "resume_on_launch", "aspect_mode", "sort_movies", "sort_series", "poster_size", "start_page",
+                              SubtitleLook.sizeKey, SubtitleLook.colorKey, SubtitleLook.backgroundKey, "hide_locked", "pin_ask", "pin_hash", "pin_salt"]
 
     static func make() -> Data? {
         let playlists = Disk.load([Playlist].self, from: "playlists.json") ?? []
@@ -102,6 +103,31 @@ enum FilePick {
         current = h
         c.delegate = h
         top.present(c, animated: true)
+    }
+
+    struct PickedList {
+        let name: String
+        let data: Data
+    }
+
+    /// Liste dosyası (.m3u, .m3u8, .txt) seçtirir. Seçilen dosya okunamazsa nil döner.
+    static func openList(_ completion: @escaping (PickedList?) -> Void) {
+#if DEBUG
+        // Deneme: -uiFile /yol/liste.m3u
+        if let path = UserDefaults.standard.string(forKey: "uiFile"), let d = FileManager.default.contents(atPath: path) {
+            completion(PickedList(name: (path as NSString).lastPathComponent, data: d))
+            return
+        }
+#endif
+        var types: [UTType] = [.m3uPlaylist, .plainText, .text, .data]
+        if let m3u8 = UTType(filenameExtension: "m3u8") { types.insert(m3u8, at: 1) }
+        open(types: types) { url in
+            guard let url else { completion(nil); return }
+            let ok = url.startAccessingSecurityScopedResource()
+            let data = try? Data(contentsOf: url)
+            if ok { url.stopAccessingSecurityScopedResource() }
+            completion(data.map { PickedList(name: url.lastPathComponent, data: $0) })
+        }
     }
 
     private static func topController() -> UIViewController? {

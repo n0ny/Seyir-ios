@@ -14,6 +14,18 @@ struct Playlist: Codable, Identifiable, Equatable {
     var server: String
     var username: String = ""
     var password: String = ""
+
+    /// Dosyadan eklenen liste: adres yerine dosya adı tutulur, dosyanın kopyası cihazda saklanır
+    static let fileScheme = "dosya:"
+    var isFile: Bool { kind == .m3u && server.hasPrefix(Playlist.fileScheme) }
+    var fileName: String { String(server.dropFirst(Playlist.fileScheme.count)) }
+    /// Saklanan kopyanın adı
+    var fileCopyName: String { "liste-\(id).m3u" }
+
+    var kindLabel: String {
+        if kind == .xtream { return "Xtream Codes" }
+        return isFile ? loc("Dosya", "File") : "M3U"
+    }
 }
 
 struct Channel: Codable, Identifiable, Hashable {
@@ -78,9 +90,11 @@ struct VodItem: Codable, Identifiable, Hashable {
     var rating: Double?
     var added: Double?
     var sk: String
+    var year: String?
 
     init(id: String, key: String, name: String, group: String, poster: String?, url: String,
-         streamId: String?, rating: Double?, added: Double?) {
+         streamId: String?, rating: Double?, added: Double?, year: String? = nil) {
+        self.year = year
         self.id = id
         self.key = key
         self.name = name
@@ -113,9 +127,12 @@ struct SeriesItem: Codable, Identifiable, Hashable {
     /// Yalnız M3U dizilerinde dolu
     var episodes: [Episode]?
     var sk: String
+    /// Son bölümün eklendiği an (Xtream last_modified)
+    var added: Double?
 
     init(id: String, name: String, group: String, poster: String?, seriesId: String?,
-         rating: Double?, plot: String?, year: String?, episodes: [Episode]?) {
+         rating: Double?, plot: String?, year: String?, episodes: [Episode]?, added: Double? = nil) {
+        self.added = added
         self.id = id
         self.name = name
         self.group = group
@@ -179,4 +196,6 @@ struct PlaylistState: Codable {
     /// dizi kimliği → son izlenen bölüm anahtarı
     var lastEpisode: [String: String]?
     var locks: [String]?
+    /// Kategori düzeni: "live", "vod", "ser"
+    var categories: [String: CategoryLayout]?
 }

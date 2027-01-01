@@ -6,7 +6,10 @@ struct AddPlaylistView: View {
     @Environment(\.theme) private var theme
     @Environment(\.dismiss) private var dismiss
 
-    @State private var kind: PlaylistKind = .xtream
+    enum Source { case xtream, link, file }
+
+    @State private var kind: Source = .xtream
+    @State private var file: FilePick.PickedList?
     @State private var name = ""
     @State private var server = ""
     @State private var username = ""
@@ -23,8 +26,9 @@ struct AddPlaylistView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {
                         Picker("", selection: $kind) {
-                            Text("Xtream Codes").tag(PlaylistKind.xtream)
-                            Text(loc("M3U bağlantısı", "M3U link")).tag(PlaylistKind.m3u)
+                            Text("Xtream Codes").tag(Source.xtream)
+                            Text(loc("M3U bağlantısı", "M3U link")).tag(Source.link)
+                            Text(loc("Dosya", "File")).tag(Source.file)
                         }
                         .pickerStyle(.segmented)
 
@@ -35,6 +39,8 @@ struct AddPlaylistView: View {
                                   placeholder: "http://alanadi.com:8080", keyboard: .URL)
                             field(loc("Kullanıcı adı", "Username"), text: $username, icon: "person")
                             passwordField
+                        } else if kind == .file {
+                            filePicker
                         } else {
                             field(loc("Liste bağlantısı", "List link"), text: $m3uURL, icon: "link",
                                   placeholder: "http://…/get.php?…&type=m3u_plus", keyboard: .URL)
@@ -51,7 +57,11 @@ struct AddPlaylistView: View {
                         } label: {
                             HStack(spacing: 8) {
                                 if busy { ProgressView().tint(.white) }
-                                Text(busy ? loc("Bağlanıyor…", "Connecting…") : loc("Bağlan", "Connect"))
+                                if kind == .file {
+                                    Text(busy ? loc("Ekleniyor…", "Adding…") : loc("Listeyi ekle", "Add list"))
+                                } else {
+                                    Text(busy ? loc("Bağlanıyor…", "Connecting…") : loc("Bağlan", "Connect"))
+                                }
                             }
                         }
                         .buttonStyle(PrimaryButtonStyle())
@@ -86,8 +96,49 @@ struct AddPlaylistView: View {
         case .xtream:
             if XtreamAPI.parseFullLink(server) != nil { return true }
             return !server.trimmed.isEmpty && !username.trimmed.isEmpty && !password.trimmed.isEmpty
-        case .m3u:
+        case .link:
             return !m3uURL.trimmed.isEmpty
+        case .file:
+            return file != nil
+        }
+    }
+
+    private var filePicker: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(loc("Liste dosyası", "List file"))
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(theme.textDim)
+            Button {
+                FilePick.openList { f in
+                    guard let f else { return }
+                    file = f
+                    error = nil
+                }
+            } label: {
+                HStack {
+                    Image(systemName: file == nil ? "folder" : "doc.text")
+                        .foregroundStyle(theme.accent)
+                        .frame(width: 22)
+                    if let f = file {
+                        Text(f.name).foregroundStyle(theme.text).lineLimit(1).truncationMode(.middle)
+                        Spacer()
+                        Text(ByteCountFormatter.string(fromByteCount: Int64(f.data.count), countStyle: .file))
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(theme.textDim)
+                    } else {
+                        Text(loc("Dosya seç", "Choose file")).foregroundStyle(theme.text)
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(theme.textDim)
+                    }
+                }
+                .padding(14)
+                .background(theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            Text(loc("Telefonundaki ya da iCloud'daki .m3u, .m3u8 veya .txt dosyasını seç. Dosyanın bir kopyası uygulamada saklanır.",
+                     "Choose an .m3u, .m3u8 or .txt file on your phone or in iCloud. The app keeps its own copy of the file."))
+                .font(.caption)
+                .foregroundStyle(theme.textDim)
         }
     }
 
@@ -145,10 +196,32 @@ struct AddPlaylistView: View {
     }
 
     @MainActor
+    private func addFile() async {
+        guard let f = file else { return }
+        let base = (f.name as NSString).deletingPathExtension.trimmed
+        let p = Playlist(name: name.trimmed.isEmpty ? (base.isEmpty ? "M3U" : base) : name.trimmed,
+                         kind: .m3u, server: Playlist.fileScheme + f.name)
+        do {
+            let data = f.data
+            let lib = try await Task.detached(priority: .userInitiated) { try AppStore.readList(data) }.value
+            try Disk.saveData(data, to: p.fileCopyName)
+            store.add(p, library: lib, account: nil)
+            dismiss()
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    @MainActor
     private func connect() async {
         error = nil
         busy = true
         defer { busy = false }
+
+        if kind == .file {
+            await addFile()
+            return
+        }
 
         let p: Playlist
         switch kind {
@@ -163,7 +236,7 @@ struct AddPlaylistView: View {
                          server: XtreamAPI.normalize(s),
                          username: u.trimmed,
                          password: pw.trimmed)
-        case .m3u:
+        case .link, .file:
             var link = m3uURL.trimmed
             if !link.lowercased().hasPrefix("http://") && !link.lowercased().hasPrefix("https://") {
                 link = "http://" + link

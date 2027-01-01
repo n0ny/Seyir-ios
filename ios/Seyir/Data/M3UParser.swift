@@ -18,6 +18,20 @@ enum M3UParser {
         return first.isEmpty ? nil : first
     }
 
+    /// Dosyadan gelen listenin metni: UTF-8, UTF-16 ya da eski Türkçe Windows kodlaması
+    static func text(from data: Data) -> String {
+        if data.starts(with: [0xFF, 0xFE]) || data.starts(with: [0xFE, 0xFF]),
+           let s = String(data: data, encoding: .utf16) { return s }
+        let body = data.starts(with: [0xEF, 0xBB, 0xBF]) ? data.dropFirst(3) : data[...]
+        let utf8 = String(decoding: body, as: UTF8.self)
+        var bad = 0, good = 0
+        for u in utf8.unicodeScalars where u.value > 0x7F {
+            if u.value == 0xFFFD { bad += 1 } else { good += 1 }
+        }
+        if bad > good, let s = String(data: Data(body), encoding: .windowsCP1254) { return s }
+        return utf8
+    }
+
     static func parse(_ text: String) -> [Channel] {
         var result: [Channel] = []
         result.reserveCapacity(2048)
@@ -136,7 +150,12 @@ extension M3UParser {
             let path = (URL(string: ch.url)?.path ?? lower).lowercased()
             let ext = (path as NSString).pathExtension
 
-            if lower.contains("/series/") {
+            if lower.hasSuffix("#canli") {
+                // Demo listesi: video dosyası ama canlı kanal gibi gösterilsin
+                var c = ch
+                c.url = String(ch.url.dropLast("#canli".count))
+                lib.channels.append(c)
+            } else if lower.contains("/series/") {
                 let parsed = parseEpisode(ch.name)
                 let key = parsed.title.searchKey
                 let idx: Int

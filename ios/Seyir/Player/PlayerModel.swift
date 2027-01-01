@@ -52,7 +52,11 @@ struct PlayRequest: Identifiable {
 
 /// VLC motoruyla oynatıcı. Ana iş parçacığında kullanılır.
 final class PlayerModel: ObservableObject {
-    let player = VLCMediaPlayer()
+    private(set) var player: VLCMediaPlayer
+    /// Oynatıcı hangi altyazı görünümüyle kuruldu
+    private var appliedLook = SubtitleLook.saved
+    /// Oynatıcı yeniden kurulunca geri seçilecek ses ve altyazı izi
+    private var pendingTracks: (audio: Int32, subtitle: Int32, until: Date)?
     let isLive: Bool
     let seriesId: String?
 
@@ -127,6 +131,7 @@ final class PlayerModel: ObservableObject {
     private(set) var handoffActive = false
 
     init(request: PlayRequest) {
+        self.player = PlayerModel.makePlayer(SubtitleLook.saved)
         self.list = request.list
         self.index = request.list.indices.contains(request.index) ? request.index : 0
         self.isLive = request.isLive
@@ -408,6 +413,55 @@ final class PlayerModel: ObservableObject {
         currentSubtitle = id
     }
 
+    // MARK: - Altyazı görünümü
+
+    private static func makePlayer(_ look: SubtitleLook?) -> VLCMediaPlayer {
+        let options = look?.vlcOptions ?? []
+        // Hiç dokunulmadıysa oynatıcı eskisi gibi kurulur
+        let custom: VLCMediaPlayer? = options.isEmpty ? nil : VLCMediaPlayer(options: options)
+        let p = custom ?? VLCMediaPlayer()
+#if VLC4
+        if let s = look?.size.scale, s != 1 { p.currentSubTitleFontScale = s }
+#endif
+        return p
+    }
+
+    /// Görünüm penceresi kapanınca: boyut hemen değişir; renk ve arka plan için oynatıcı
+    /// yeniden kurulup yayın kaldığı yerden açılır (seçili ses ve altyazı korunur).
+    func applySubtitleLook() {
+        let look = SubtitleLook.saved
+        guard look != appliedLook else { return }
+        let rebuild = (look?.vlcOptions ?? []) != (appliedLook?.vlcOptions ?? [])
+        appliedLook = look
+        guard rebuild else {
+#if VLC4
+            player.currentSubTitleFontScale = look?.size.scale ?? 1
+#endif
+            return
+        }
+        refreshTracks()
+        let tracks = (audio: currentAudio, subtitle: currentSubtitle, until: Date().addingTimeInterval(20))
+        let hadTracks = !audioTracks.isEmpty || !subtitleTracks.isEmpty
+        if !isLive && position > 5 { pendingStart = position }
+        let surface = player.drawable
+        player.stop()
+        player = PlayerModel.makePlayer(look)
+        player.drawable = surface
+        if let ch = current { open(ch) }
+        pendingTracks = hadTracks ? tracks : nil
+    }
+
+    private func restoreTracks() {
+        guard let t = pendingTracks else { return }
+        if Date() > t.until { pendingTracks = nil; return }
+        let audioReady = t.audio < 0 || audioTracks.contains { $0.id == t.audio }
+        let subtitleReady = t.subtitle < 0 ? !audioTracks.isEmpty : subtitleTracks.contains { $0.id == t.subtitle }
+        guard audioReady && subtitleReady else { return }
+        pendingTracks = nil
+        if t.audio >= 0 && t.audio != currentAudio { setAudio(t.audio) }
+        if t.subtitle != currentSubtitle && !subtitleTracks.isEmpty { setSubtitle(t.subtitle) }
+    }
+
     // MARK: - Apple oynatıcısına devir (resim içinde resim, AirPlay)
 
     /// AVPlayer'ın açabileceği adres: Xtream canlıda .ts → .m3u8 (HLS); mkv/avi gibi biçimler desteklenmez.
@@ -579,6 +633,7 @@ final class PlayerModel: ObservableObject {
         position = pendingStart
         duration = 0
 
+        pendingTracks = nil
         guard let url = URL(string: ch.url) else {
             buffering = false
             errorText = loc("Yayın adresi geçersiz.", "The stream address is invalid.")
@@ -667,7 +722,8 @@ final class PlayerModel: ObservableObject {
             }
             if !isLive { updateTime() }
             // Ses/altyazı izleri yayın başladıktan sonra gelir; ara ara tazele (arka planda görüntü izi kapalıyken dokunma)
-            if !inBackground && (audioTracks.isEmpty || ticks % 8 == 0) { refreshTracks() }
+            if !inBackground && (audioTracks.isEmpty || pendingTracks != nil || ticks % 8 == 0) { refreshTracks() }
+            if pendingTracks != nil { restoreTracks() }
             if ticks % 10 == 0 { updateNowPlaying() }
             return
         }

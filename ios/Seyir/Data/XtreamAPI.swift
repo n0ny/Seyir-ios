@@ -25,6 +25,8 @@ enum AppError: LocalizedError {
     case http(Int)
     case format
     case empty
+    case notList
+    case fileMissing
 
     var errorDescription: String? {
         switch self {
@@ -33,6 +35,9 @@ enum AppError: LocalizedError {
         case .expired: return loc("Aboneliğin sona ermiş ya da hesap etkin değil.", "Your subscription has expired or the account is not active.")
         case .http(let code): return loc("Sunucu yanıt vermedi (hata \(code)).", "The server did not respond (error \(code)).")
         case .format: return loc("Sunucudan beklenmeyen yanıt geldi.", "Unexpected response from the server.")
+        case .notList: return loc("Bu dosya bir IPTV listesi değil ya da içinde hiç kanal yok.", "This file isn't an IPTV list, or it has no channels in it.")
+        case .fileMissing: return loc("Bu listenin dosyası bu cihazda yok. Ayarlar'da listeye basılı tutup dosyayı yeniden seç.",
+                                      "This list's file isn't on this device. Long-press the list in Settings and choose the file again.")
         case .empty: return loc("Listede oynatılabilir kanal bulunamadı.", "No playable channels found in the list.")
         }
     }
@@ -223,7 +228,8 @@ struct XtreamAPI {
                 url: fileURL(kind: "movie", id: sid, ext: (ext?.isEmpty == false ? ext! : "mp4")),
                 streamId: sid,
                 rating: jstr(s["rating"]).flatMap { Double($0) },
-                added: jstr(s["added"]).flatMap { Double($0) }
+                added: jstr(s["added"]).flatMap { Double($0) },
+                year: jstr(s["year"]) ?? jstr(s["releaseDate"]) ?? jstr(s["release_date"])
             )
             items.append((catId, item))
         }
@@ -250,7 +256,8 @@ struct XtreamAPI {
                 rating: jstr(s["rating"]).flatMap { Double($0) },
                 plot: jstr(s["plot"]),
                 year: year,
-                episodes: nil
+                episodes: nil,
+                added: jstr(s["last_modified"]).flatMap { Double($0) }
             )
             items.append((catId, item))
         }

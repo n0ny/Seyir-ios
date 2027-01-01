@@ -1,0 +1,7 @@
+#EXTM3U
+#EXTINF:-1 group-title="Ulusal",Dosya Kanalı 1
+http://127.0.0.1:8001/canli/k1.ts
+#EXTINF:-1 group-title="Spor",Dosya Kanalı 2
+http://127.0.0.1:8001/canli/k2.ts
+#EXTINF:-1 group-title="Filmler",Dosya Filmi
+http://127.0.0.1:8001/movie/u/p/1.mkv

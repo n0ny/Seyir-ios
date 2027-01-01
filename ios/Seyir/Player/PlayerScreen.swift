@@ -220,7 +220,7 @@ struct PlayerScreen: View {
         }
         .pinSheet($pinRequest, lock: lock, theme: theme)
         .paywall($showPaywall, pro: pro, theme: theme)
-        .sheet(isPresented: $showTracks, onDismiss: { scheduleHide() }) {
+        .sheet(isPresented: $showTracks, onDismiss: { model.applySubtitleLook(); scheduleHide() }) {
             TracksSheet(model: model)
                 .environment(\.theme, theme)
                 .presentationDetents([.medium, .large])
@@ -1293,6 +1293,13 @@ struct TracksSheet: View {
                     ForEach(model.subtitleTracks) { t in
                         row(t.name, selected: t.id == model.currentSubtitle) { model.setSubtitle(t.id) }
                     }
+                    NavigationLink {
+                        SubtitleLookView()
+                    } label: {
+                        Label(loc("Altyazı görünümü", "Subtitle appearance"), systemImage: "textformat.size")
+                            .foregroundStyle(theme.text)
+                    }
+                    .listRowBackground(theme.surface)
                 }
             }
             .scrollContentBackground(.hidden)

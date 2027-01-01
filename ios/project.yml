@@ -39,6 +39,7 @@ targets:
         CFBundleLocalizations: [tr, en]
         ITSAppUsesNonExemptEncryption: false
         LSRequiresIPhoneOS: true
+        UIAppFonts: [imza.ttf]
         UILaunchScreen:
           UIColorName: LaunchBackground
         UIRequiresFullScreen: false

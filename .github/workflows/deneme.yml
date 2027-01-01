@@ -1,0 +1,54 @@
+name: iOS deneme
+on:
+  push:
+    branches: [arastir]
+jobs:
+  ui:
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      VLC4: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Araçlar
+        run: |
+          brew install xcodegen
+          which pod || sudo gem install cocoapods
+      - name: Proje
+        working-directory: ios
+        run: |
+          xcodegen generate --spec project-test.yml
+          pod install --repo-update | tail -3
+      - name: Derle
+        working-directory: ios
+        run: |
+          set -o pipefail
+          D=$(python3 deneme/cihaz.py)
+          echo "CIHAZ=$D" >> $GITHUB_ENV
+          xcrun simctl boot "$D" &
+          xcodebuild build-for-testing -workspace Seyir.xcworkspace -scheme Deneme -configuration Debug \
+            -destination "id=$D" -derivedDataPath build \
+            SWIFT_ACTIVE_COMPILATION_CONDITIONS="SIDELOAD DEBUG VLC4" 2>&1 | tee build.log | grep -E "error:|warning: .*(deprecated|main actor)|\*\* " | sort -u | head -60
+      - name: Dene
+        working-directory: ios
+        run: |
+          mkdir -p shots
+          (python3 deneme/sunucu.py > /tmp/srv.out 2>&1 &)
+          export TEST_RUNNER_SHOTS="$PWD/shots" TEST_RUNNER_DENEME="$PWD/deneme"
+          xcrun simctl bootstatus "$CIHAZ" -b | tail -1
+          set -o pipefail
+          xcodebuild test-without-building -workspace Seyir.xcworkspace -scheme Deneme -configuration Debug \
+            -destination "id=$CIHAZ" -derivedDataPath build 2>&1 | tee test.log | grep -E "error|Test Case|ADIM|\*\* " | head -150
+      - name: Topla
+        if: always()
+        working-directory: ios
+        run: |
+          mkdir -p shots; cp build.log test.log /tmp/sunucu.log shots/ 2>/dev/null || true
+          find ~/Library/Logs/DiagnosticReports -name "Seyir*" -exec cp {} shots/ \; || true
+          ls shots | head -80
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots
+          path: ios/shots
+          retention-days: 3
