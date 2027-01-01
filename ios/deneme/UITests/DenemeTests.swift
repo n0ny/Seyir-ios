@@ -130,8 +130,13 @@ final class DenemeTests: XCTestCase {
         app.segmentedControls.buttons["Diziler"].tap(); wait(1)
         shot("22-duzenle-dizi")
         app.navigationBars.buttons.firstMatch.tap(); wait(1)
+        for v in ["medium", "small"] {
+            app.terminate(); start(["-poster_size", v]); tab("Filmler"); wait(1.5); shot("24-afis-arg-\(v)")
+        }
+        app.terminate(); start([]); tab("Ayarlar")
+        for x in app.descendants(matching: .any).allElementsBoundByIndex where x.label.contains("Afiş") { print("ADIM öğe \(x.elementType.rawValue) [\(x.label)] \(x.isHittable)") }
         for (i, v) in ["Orta", "Küçük"].enumerated() {
-            let p = app.staticTexts["Afiş boyutu"].firstMatch
+            let p = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Afiş boyutu'")).firstMatch
             if !p.exists { for _ in 0..<6 { app.swipeDown(velocity: 900) }; wait(0.5) }
             ok(scrollTo(p), "Afiş boyutu satırı")
             shot("23-gorunum-\(i)")
@@ -151,7 +156,7 @@ final class DenemeTests: XCTestCase {
         app.buttons["Yarı saydam"].firstMatch.tap(); wait(0.6)
         shot("27-altyazi-secili")
         app.navigationBars.buttons.firstMatch.tap(); wait(1)
-        let s = app.staticTexts["Açılış sayfası"].firstMatch
+        let s = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Açılış sayfası'")).firstMatch
         ok(scrollTo(s), "Açılış sayfası satırı")
         shot("28-acilis")
         s.tap(); wait(1)
