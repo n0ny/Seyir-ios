@@ -131,7 +131,7 @@ final class DenemeTests: XCTestCase {
         shot("22-duzenle-dizi")
         app.navigationBars.buttons.firstMatch.tap(); wait(1)
         for (i, v) in ["Orta", "Küçük"].enumerated() {
-            let p = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Afiş boyutu'")).firstMatch
+            let p = app.staticTexts["Afiş boyutu"].firstMatch
             if !p.exists { for _ in 0..<6 { app.swipeDown(velocity: 900) }; wait(0.5) }
             ok(scrollTo(p), "Afiş boyutu satırı")
             shot("23-gorunum-\(i)")
@@ -151,7 +151,7 @@ final class DenemeTests: XCTestCase {
         app.buttons["Yarı saydam"].firstMatch.tap(); wait(0.6)
         shot("27-altyazi-secili")
         app.navigationBars.buttons.firstMatch.tap(); wait(1)
-        let s = app.descendants(matching: .any).matching(NSPredicate(format: "label BEGINSWITH 'Açılış sayfası'")).firstMatch
+        let s = app.staticTexts["Açılış sayfası"].firstMatch
         ok(scrollTo(s), "Açılış sayfası satırı")
         shot("28-acilis")
         s.tap(); wait(1)
