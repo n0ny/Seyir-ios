@@ -9,7 +9,7 @@ concurrency:
   cancel-in-progress: true
 jobs:
   ui:
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 60
     env:
       VLC4: '1'
