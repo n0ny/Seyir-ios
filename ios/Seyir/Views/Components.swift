@@ -172,6 +172,13 @@ struct LanguageButton: View {
 }
 
 extension View {
+    /// Üst çubuğu olmayan sayfada kayan yazılar saatin altına girmesin
+    func statusBarCover(_ color: Color) -> some View {
+        safeAreaInset(edge: .top, spacing: 0) {
+            Color.clear.frame(height: 0).background(color, ignoresSafeAreaEdges: .top)
+        }
+    }
+
     /// Alt menü ve üst çubuk tema rengini alsın.
     func themedBars(_ theme: AppTheme) -> some View {
         self

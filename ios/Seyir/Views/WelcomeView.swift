@@ -32,6 +32,11 @@ struct WelcomeView: View {
                 .frame(maxWidth: .infinity)
             }
             .scrollDismissesKeyboard(.interactively)
+            .safeAreaInset(edge: .top, spacing: 0) {
+                Color.clear.frame(height: 0)
+                    .background(theme.accent.opacity(0.13), ignoresSafeAreaEdges: .top)
+                    .background(theme.bgTop, ignoresSafeAreaEdges: .top)
+            }
         }
     }
 

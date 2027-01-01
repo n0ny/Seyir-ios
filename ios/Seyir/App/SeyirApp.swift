@@ -120,6 +120,7 @@ struct MainTabs: View {
                 .tabItem { Label(loc("Favoriler", "Favorites"), systemImage: "star.fill") }
                 .tag(4)
         }
+        .tint(theme.accent)
         .overlay { SettingsLayer() }
         .onAppear {
             // Kaldığı yerden açılacak bir şey yoksa seçilen sayfa hemen görünsün

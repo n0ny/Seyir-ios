@@ -75,6 +75,7 @@ struct HomeView: View {
                     .padding(.bottom, 28)
                 }
                 .refreshable { store.reload() }
+                .statusBarCover(theme.bgTop)
             }
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: VodItem.self) { m in MovieDetailView(movie: m) }
@@ -256,6 +257,8 @@ struct HomeImage: View {
             }
         }
         .clipped()
+        // Kırpılan görselin görünmeyen kısmı üstündeki ve altındaki düğmelere basmayı engellemesin
+        .allowsHitTesting(false)
     }
 }
 
@@ -316,6 +319,7 @@ private struct HeroCard: View {
             }
             .frame(height: height)
             .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         }
         .buttonStyle(HeroPress())
     }

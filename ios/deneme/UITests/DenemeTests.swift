@@ -29,7 +29,7 @@ final class DenemeTests: XCTestCase {
             let b = sb.alerts.buttons[t]
             if b.exists { b.tap(); wait(1); print("ADIM uyarı kapatıldı \(t)") }
         }
-        for t in ["Şimdi değil", "Daha sonra", "Not now", "Kapat"] where app.buttons[t].exists && app.buttons[t].isHittable {
+        for t in ["Sonra", "Şimdi değil", "Daha sonra", "Not now", "Kapat"] where app.buttons[t].exists && app.buttons[t].isHittable {
             app.buttons[t].tap(); wait(1)
         }
     }
@@ -199,7 +199,7 @@ final class DenemeTests: XCTestCase {
         app.swipeUp(); wait(1)
         shot("29-hakkinda-son")
         app.terminate()
-        start([])
+        start(["-start_page", "favorites"])
         shot("30-acilis-favoriler")
         app.terminate()
         // Son kanalı aç + Favoriler
