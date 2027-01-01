@@ -127,7 +127,7 @@ final class DenemeTests: XCTestCase {
         ok(scrollTo(e), "Kategorileri düzenle satırı")
         e.tap(); wait(1.2)
         shot("21-duzenle-sayfasi")
-        app.buttons["Diziler"].firstMatch.tap(); wait(1)
+        app.segmentedControls.buttons["Diziler"].tap(); wait(1)
         shot("22-duzenle-dizi")
         app.navigationBars.buttons.firstMatch.tap(); wait(1)
         for (i, v) in ["Orta", "Küçük"].enumerated() {
@@ -197,7 +197,6 @@ final class DenemeTests: XCTestCase {
         shot("42-izler")
         let rows = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] 'eng' OR label CONTAINS[c] 'ingiliz' OR label CONTAINS[c] 'Track 2' OR label CONTAINS[c] 'İz 2'"))
         print("ADIM iz satırı \(rows.count)")
-        for i in 0..<app.buttons.count where i < 40 { let b = app.buttons.element(boundBy: i); if b.exists { print("ADIM düğme \(b.label)") } }
         if rows.count > 0 { rows.element(boundBy: rows.count - 1).tap(); wait(0.6) }
         shot("43-altyazi-secildi")
         app.buttons["Tamam"].tap(); wait(4)
@@ -210,6 +209,9 @@ final class DenemeTests: XCTestCase {
         if rows.count > 0 { rows.element(boundBy: rows.count - 1).tap(); wait(0.6) }
         app.buttons["Tamam"].tap(); wait(4)
         shot("45-altyazi-sari")
+        XCUIDevice.shared.orientation = .landscapeLeft; wait(6)
+        shot("45-yatay-saydam")
+        XCUIDevice.shared.orientation = .portrait; wait(2)
         captions()
         let look = app.buttons["Altyazı görünümü"]
         if !look.isHittable { app.swipeUp(); wait(0.6) }
@@ -223,6 +225,9 @@ final class DenemeTests: XCTestCase {
         app.navigationBars.buttons.firstMatch.tap(); wait(1)
         app.buttons["Tamam"].tap(); wait(7)
         shot("48-yesil-siyah")
+        XCUIDevice.shared.orientation = .landscapeLeft; wait(4)
+        shot("48-yatay-siyah")
+        XCUIDevice.shared.orientation = .portrait; wait(2)
         captions()
         shot("49-iz-korundu")
         app.buttons["Tamam"].tap(); wait(1)
@@ -279,7 +284,8 @@ final class DenemeTests: XCTestCase {
         shot("59-son-kanal")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).tap(); wait(0.8)
         shot("60-kumanda")
-        for i in 0..<app.buttons.count where i < 30 { let b = app.buttons.element(boundBy: i); if b.exists { print("ADIM düğme2 \(b.label)") } }
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).tap(); wait(0.5)
+        if !app.buttons["Kapat"].exists { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.15)).tap(); wait(0.5) }
         let k = app.buttons["Kapat"].exists ? app.buttons["Kapat"] : app.buttons["Geri"]
         if k.exists { k.tap() }
         wait(2)
