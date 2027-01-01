@@ -121,6 +121,8 @@ struct MainTabs: View {
                 .tag(4)
         }
         .tint(theme.accent)
+        // Ayarlar açıkken ekran okuyucu arkadaki sayfayı okumasın
+        .accessibilityHidden(settings.settingsOpen)
         .overlay { SettingsLayer() }
         .onAppear {
             // Kaldığı yerden açılacak bir şey yoksa seçilen sayfa hemen görünsün
