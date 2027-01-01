@@ -285,6 +285,8 @@ struct MovieDetailView: View {
 @MainActor
 struct SeriesDetailView: View {
     let series: SeriesItem
+    /// Ana sayfadan "Devam et" ile gelindi: bölümler yüklenince kaldığı bölüm açılır
+    @State var autoPlay = false
 
     @EnvironmentObject private var store: AppStore
     @EnvironmentObject private var lock: LockManager
@@ -402,7 +404,7 @@ struct SeriesDetailView: View {
                     } label: {
                         Text(loc("\(s). Sezon", "Season \(s)"))
                             .font(.subheadline.weight(season == s ? .semibold : .regular))
-                            .foregroundStyle(season == s ? Color.white : theme.text)
+                            .foregroundStyle(season == s ? theme.onAccent : theme.text)
                             .padding(.horizontal, 14)
                             .padding(.vertical, 8)
                             .background {
@@ -513,6 +515,10 @@ struct SeriesDetailView: View {
         }
         if let ep = resumeEpisode {
             season = ep.season
+            if autoPlay {
+                autoPlay = false
+                play(ep)
+            }
         } else if let first = seasons.first {
             season = first
         }

@@ -372,7 +372,7 @@ struct AnnouncementOverlay: View {
                         Text(a.isUpdate ? loc("YENİ SÜRÜM", "NEW VERSION") : loc("DUYURU", "NEWS"))
                             .font(.caption2.weight(.heavy))
                             .tracking(1)
-                            .foregroundStyle(.white)
+                            .foregroundStyle(theme.onAccent)
                             .padding(.horizontal, 8)
                             .padding(.vertical, 3)
                             .background(theme.accentGradient, in: RoundedRectangle(cornerRadius: 7, style: .continuous))

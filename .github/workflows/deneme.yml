@@ -1,20 +1,23 @@
 name: iOS deneme
 on:
   push:
-    branches: [arastir]
+    branches: [parca-2]
 permissions:
   contents: write
 concurrency:
-  group: deneme
+  group: deneme-2
   cancel-in-progress: true
 jobs:
   ui:
-    runs-on: macos-15
+    runs-on: macos-14
     timeout-minutes: 60
     env:
       VLC4: '1'
     steps:
       - uses: actions/checkout@v4
+      - name: Xcode
+        run: |
+          ls -d /Applications/Xcode_16*.app; sudo xcode-select -s "$(ls -d /Applications/Xcode_16*.app | sort -V | tail -1)"; xcodebuild -version
       - name: Araçlar
         run: |
           brew install xcodegen
@@ -57,5 +60,5 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           cd ios/shots; for f in *.png; do sips -Z 1400 "$f" >/dev/null || true; done; zip -qr ../goruntuler.zip .
-          gh release delete ios-ekran --yes --cleanup-tag || true
-          gh release create ios-ekran ../goruntuler.zip --title "iOS ekran görüntüleri" --notes "Simülatör denemesi" --prerelease
+          gh release delete ios-ekran-2 --yes --cleanup-tag || true
+          gh release create ios-ekran-2 ../goruntuler.zip --title "iOS ekran görüntüleri" --notes "Simülatör denemesi" --prerelease

@@ -185,7 +185,7 @@ struct EPGScheduleSheet: View {
                         if isNow {
                             Text(loc("ŞİMDİ", "NOW"))
                                 .font(.caption2.weight(.heavy))
-                                .foregroundStyle(.white)
+                                .foregroundStyle(theme.onAccent)
                                 .padding(.horizontal, 6)
                                 .padding(.vertical, 2)
                                 .background(theme.accentGradient, in: Capsule())
@@ -217,7 +217,7 @@ struct EPGScheduleSheet: View {
                             Label(isNow ? loc("Baştan izle", "Watch from start") : loc("Tekrar izle", "Watch replay"),
                                   systemImage: "gobackward")
                                 .font(.caption.weight(.bold))
-                                .foregroundStyle(.white)
+                                .foregroundStyle(theme.onAccent)
                                 .padding(.horizontal, 12)
                                 .padding(.vertical, 6)
                                 .background(theme.accentGradient, in: Capsule())

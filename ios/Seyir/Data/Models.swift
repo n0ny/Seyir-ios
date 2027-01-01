@@ -198,4 +198,6 @@ struct PlaylistState: Codable {
     var locks: [String]?
     /// Kategori düzeni: "live", "vod", "ser"
     var categories: [String: CategoryLayout]?
+    /// dizi kimliği → son izlenen bölümün adı ve görseli
+    var episodeMarks: [String: EpisodeMark]?
 }

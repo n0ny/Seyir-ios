@@ -64,6 +64,8 @@ struct RootView: View {
         .tint(theme.accent)
         .task {
             SeyirShortcuts.updateAppShortcutParameters()
+            // Yeni kurulumda "neler yeni" gösterilmez
+            if store.playlists.isEmpty { WhatsNew.markSeen() }
             // Ekran görüntüsü kipi (yalnız simülatörde, açılış parametresiyle): -uiDemo YES → demo listesini ekle
             if UserDefaults.standard.bool(forKey: "uiDemo") && store.playlists.isEmpty {
                 var p = Playlist(name: "Demo", kind: .m3u, server: AppStore.demoURL)
@@ -98,6 +100,9 @@ struct MainTabs: View {
 
     var body: some View {
         TabView(selection: $settings.tab) {
+            HomeView()
+                .tabItem { Label(loc("Ana sayfa", "Home"), systemImage: "house.fill") }
+                .tag(5)
             LiveView()
                 .tabItem { Label(loc("Canlı", "Live"), systemImage: "dot.radiowaves.left.and.right") }
                 .tag(0)
@@ -114,18 +119,20 @@ struct MainTabs: View {
             FavoritesView()
                 .tabItem { Label(loc("Favoriler", "Favorites"), systemImage: "star.fill") }
                 .tag(4)
-            SettingsView()
-                .tabItem { Label(loc("Ayarlar", "Settings"), systemImage: "gearshape") }
-                .tag(3)
         }
+        .overlay { SettingsLayer() }
         .onAppear {
+            // Kaldığı yerden açılacak bir şey yoksa seçilen sayfa hemen görünsün
+            if settings.tab == 0 && settings.resumeOnLaunch && store.recents.isEmpty && LastPlay.load() == nil {
+                settings.tab = settings.startPage.tab
+            }
             // Ekran görüntüsü kipi: -uiTab N
             if UserDefaults.standard.object(forKey: "uiTab") != nil {
                 settings.tab = UserDefaults.standard.integer(forKey: "uiTab")
             }
         }
         .onReceive(NotificationRouter.shared.$openChannel) { t in
-            if t != nil { settings.tab = 0 }
+            if t != nil { settings.settingsOpen = false; settings.tab = 0 }
         }
         .task(id: epgKey) {
             guard !store.channels.isEmpty else { return }
@@ -133,6 +140,7 @@ struct MainTabs: View {
         }
         // Panelden gönderilen duyuru / yeni sürüm kartı
         .overlay { AnnouncementOverlay() }
+        .overlay { WhatsNewOverlay() }
         .task {
             // Liste eklendiyse bildirim iznini bir kez sor; açıkken 30 dakikada bir duyuru kontrolü
             if store.active != nil { await AnnouncementCenter.shared.checkPermission() }
@@ -141,5 +149,32 @@ struct MainTabs: View {
                 try? await Task.sleep(nanoseconds: 30 * 60 * 1_000_000_000)
             }
         }
+    }
+}
+
+/// Ayarlar: her sayfanın sağ üstündeki dişliyle, sekmelerin üstünde açılır. Soldan kaydırınca da kapanır.
+@MainActor
+struct SettingsLayer: View {
+    @EnvironmentObject private var settings: AppSettings
+
+    var body: some View {
+        ZStack {
+            if settings.settingsOpen {
+                SettingsView()
+                    .transition(.move(edge: .trailing))
+            }
+        }
+        .animation(.easeInOut(duration: 0.25), value: settings.settingsOpen)
+    }
+}
+
+/// Sayfaların sağ üstündeki Ayarlar dişlisi
+@MainActor
+struct SettingsButton: View {
+    @EnvironmentObject private var settings: AppSettings
+
+    var body: some View {
+        Button { settings.settingsOpen = true } label: { Image(systemName: "gearshape") }
+            .accessibilityLabel(loc("Ayarlar", "Settings"))
     }
 }

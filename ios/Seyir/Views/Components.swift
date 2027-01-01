@@ -1,49 +1,38 @@
 import SwiftUI
 
-// MARK: - Göz logosu (göz bebeğinde oynat işareti)
+// MARK: - Göz logosu
 
-struct EyeShape: Shape {
-    func path(in r: CGRect) -> Path {
-        var p = Path()
-        p.move(to: CGPoint(x: r.minX, y: r.midY))
-        p.addQuadCurve(to: CGPoint(x: r.maxX, y: r.midY), control: CGPoint(x: r.midX, y: r.minY - r.height * 0.5))
-        p.addQuadCurve(to: CGPoint(x: r.minX, y: r.midY), control: CGPoint(x: r.midX, y: r.maxY + r.height * 0.5))
-        p.closeSubpath()
-        return p
-    }
-}
-
-struct PlayTriangle: Shape {
-    func path(in r: CGRect) -> Path {
-        var p = Path()
-        p.move(to: CGPoint(x: r.minX + r.width * 0.12, y: r.minY))
-        p.addLine(to: CGPoint(x: r.maxX, y: r.midY))
-        p.addLine(to: CGPoint(x: r.minX + r.width * 0.12, y: r.maxY))
-        p.closeSubpath()
-        return p
-    }
-}
-
+/// Marka logosu temadan bağımsız: lacivert zemin, beyaz göz, mavi-mor göz bebeği (uygulama simgesiyle aynı)
 struct EyeLogo: View {
-    @Environment(\.theme) private var theme
-    var size: CGFloat = 96
+    var size: CGFloat = 60
 
     var body: some View {
-        ZStack {
-            EyeShape()
-                .fill(theme.surface)
-            EyeShape()
-                .stroke(theme.text, lineWidth: size * 0.045)
-            Circle()
-                .fill(theme.accentGradient)
-                .frame(width: size * 0.46, height: size * 0.46)
-            PlayTriangle()
-                .fill(Color.white)
-                .frame(width: size * 0.15, height: size * 0.17)
-                .offset(x: size * 0.012)
+        Canvas { ctx, _ in
+            let s = size / 120
+            let c = CGPoint(x: 60 * s, y: 60 * s)
+            func disc(_ r: CGFloat) -> Path { Path(ellipseIn: CGRect(x: c.x - r * s, y: c.y - r * s, width: 2 * r * s, height: 2 * r * s)) }
+            ctx.fill(disc(52), with: .radialGradient(Gradient(colors: [Color(hex: 0x2A4592, alpha: 0.5), Color(hex: 0x2A4592, alpha: 0)]),
+                                                     center: c, startRadius: 0, endRadius: 52 * s))
+            var eye = Path()
+            eye.move(to: CGPoint(x: 15.6 * s, y: c.y))
+            eye.addQuadCurve(to: CGPoint(x: 104.4 * s, y: c.y), control: CGPoint(x: c.x, y: 9.9 * s))
+            eye.addQuadCurve(to: CGPoint(x: 15.6 * s, y: c.y), control: CGPoint(x: c.x, y: 110.1 * s))
+            eye.closeSubpath()
+            ctx.fill(eye, with: .color(Color(hex: 0x121A38)))
+            ctx.stroke(eye, with: .color(.white), style: StrokeStyle(lineWidth: 4 * s, lineJoin: .miter))
+            ctx.fill(disc(20.5), with: .color(Color(hex: 0x4F8CFF)))
+            ctx.fill(disc(16.4), with: .color(Color(hex: 0x6D5CF6)))
+            var play = Path()
+            play.move(to: CGPoint(x: 54 * s, y: 51.55 * s))
+            play.addLine(to: CGPoint(x: 68.7 * s, y: c.y))
+            play.addLine(to: CGPoint(x: 54 * s, y: 68.45 * s))
+            play.closeSubpath()
+            ctx.fill(play, with: .color(.white))
         }
-        .frame(width: size, height: size * 0.56)
-        .shadow(color: theme.accent.opacity(0.45), radius: size * 0.18)
+        .frame(width: size, height: size)
+        .background(LinearGradient(colors: [Color(hex: 0x0B1020), Color(hex: 0x1B254D)], startPoint: .top, endPoint: .bottom))
+        .clipShape(RoundedRectangle(cornerRadius: size * 0.24, style: .continuous))
+        .accessibilityHidden(true)
     }
 }
 
@@ -136,7 +125,7 @@ struct PrimaryButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.headline)
-            .foregroundStyle(Color.white)
+            .foregroundStyle(theme.onAccent)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 15)
             .background(theme.accentGradient, in: RoundedRectangle(cornerRadius: 16, style: .continuous))

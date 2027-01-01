@@ -35,7 +35,11 @@ final class DenemeTests: XCTestCase {
     }
 
     func chip(_ n: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", n)).firstMatch }
-    func tab(_ n: String) { app.tabBars.buttons[n].tap(); wait(1.2) }
+    func tab(_ n: String) {
+        if app.navigationBars["Ayarlar"].exists { app.navigationBars["Ayarlar"].buttons["Geri"].tap(); wait(0.8) }
+        if n == "Ayarlar" { app.buttons["Ayarlar"].firstMatch.tap() } else { app.tabBars.buttons[n].tap() }
+        wait(1.2)
+    }
 
     func scrollTo(_ e: XCUIElement, max: Int = 14) -> Bool {
         for _ in 0..<max {
@@ -45,8 +49,37 @@ final class DenemeTests: XCTestCase {
         return e.exists && e.isHittable
     }
 
+    /// Yeni kurulum: giriş ekranı, formla liste ekleme, ana sayfa
+    func test0Giris() {
+        app.launchArguments = ["-language", "tr", "-AppleLanguages", "(tr)", "-epg_enabled", "NO"]
+        app.launch(); wait(4)
+        shot("00-giris")
+        app.segmentedControls.buttons["Dosya"].tap(); wait(0.6)
+        shot("00-giris-dosya")
+        app.segmentedControls.buttons["Xtream Codes"].tap(); wait(0.5)
+        app.swipeUp(); wait(0.8)
+        shot("00-giris-alt")
+        app.swipeUp(); wait(0.8)
+        shot("00-giris-son")
+        app.swipeDown(); app.swipeDown(); wait(0.8)
+        let f = app.textFields
+        f.element(boundBy: 1).tap(); f.element(boundBy: 1).typeText("http://127.0.0.1:8001")
+        f.element(boundBy: 2).tap(); f.element(boundBy: 2).typeText("u")
+        shot("00-klavye")
+        app.secureTextFields.firstMatch.tap(); app.secureTextFields.firstMatch.typeText("p\n"); wait(0.6)
+        let b = app.buttons["Bağlan"]
+        for _ in 0..<3 where !b.isHittable { app.swipeUp(velocity: 400); wait(0.5) }
+        b.tap(); wait(5)
+        shot("00-eklendi")
+        dismissAlerts(); wait(1)
+        shot("00-ana-sayfa")
+        app.swipeUp(); wait(1)
+        shot("00-ana-sayfa-2")
+        app.terminate()
+    }
+
     func test1Kategoriler() {
-        start([])
+        start([]); tab("Canlı")
         shot("01-canli")
         let d = chip("Deneme")
         ok(d.exists, "Deneme çipi var")
@@ -85,7 +118,7 @@ final class DenemeTests: XCTestCase {
         app.buttons["Bitti"].tap(); wait(1.2)
         shot("07-canli-son")
         app.terminate()
-        start([])
+        start([]); tab("Canlı")
         shot("08-yeniden-acilis")
     }
 
@@ -281,7 +314,7 @@ final class DenemeTests: XCTestCase {
             app.terminate()
         }
         // Açılışta son kanal + Favoriler
-        start([])
+        start([]); tab("Canlı")
         app.staticTexts["Dosya Kanalı 1"].tap(); wait(6)
         shot("58-dosya-oynuyor")
         app.terminate()
@@ -296,5 +329,58 @@ final class DenemeTests: XCTestCase {
         if k.exists { k.tap() }
         wait(2)
         shot("61-favorilere-dondu")
+    }
+
+    /// Ana sayfa: yarım kalan film ve dizi, favoriler, temalar, neler yeni
+    func test6AnaSayfa() {
+        start([])
+        tab("Ayarlar")
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Deneme' OR label BEGINSWITH '127'")).firstMatch.tap(); wait(3)
+        tab("Canlı")
+        for i in 0..<3 { app.buttons["Favorilere ekle"].element(boundBy: i).tap(); wait(0.4) }
+        tab("Filmler"); wait(1)
+        app.staticTexts["Mavi Hat"].firstMatch.tap(); wait(2)
+        app.buttons["Favorilere ekle"].firstMatch.tap(); wait(0.5)
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'İzle'")).firstMatch.tap(); wait(14)
+        closePlayer()
+        tab("Diziler"); wait(1)
+        app.staticTexts["Rota"].firstMatch.tap(); wait(3)
+        app.buttons["Favorilere ekle"].firstMatch.tap(); wait(0.5)
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'İzle'")).firstMatch.tap(); wait(16)
+        closePlayer()
+        tab("Ana sayfa"); wait(1)
+        shot("70-ana")
+        app.swipeUp(); wait(1)
+        shot("71-ana-alt")
+        app.swipeUp(); wait(1)
+        shot("72-ana-son")
+        app.swipeDown(); app.swipeDown(); app.swipeDown(); wait(1)
+        app.buttons.matching(NSPredicate(format: "label CONTAINS 'Devam et'")).firstMatch.tap(); wait(7)
+        shot("73-devam-dizi")
+        closePlayer()
+        for t in app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Tümü'")).allElementsBoundByIndex.prefix(1) { t.tap() }
+        wait(1.5)
+        shot("74-tumu-favoriler")
+        app.terminate()
+        for t in ["gece", "kis", "okyanus", "ametist", "zumrut", "gunisigi"] {
+            start(["-theme", t])
+            shot("75-tema-\(t)")
+            tab("Canlı"); shot("76-canli-\(t)")
+            app.terminate()
+        }
+        // Güncellemeden sonraki ilk açılış
+        app.launchArguments = ["-language", "tr", "-AppleLanguages", "(tr)", "-resume_on_launch", "NO", "-epg_enabled", "NO", "-yenilik_gorulen", "0"]
+        app.launch(); wait(4); dismissAlerts(); wait(1)
+        shot("77-neler-yeni")
+        app.terminate()
+        start(["-language", "en"])
+        shot("78-ingilizce")
+    }
+
+    func closePlayer() {
+        for _ in 0..<4 {
+            if app.buttons["Kapat"].exists && app.buttons["Kapat"].isHittable { app.buttons["Kapat"].tap(); wait(1.5); return }
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap(); wait(0.7)
+        }
     }
 }

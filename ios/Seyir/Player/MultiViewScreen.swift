@@ -256,7 +256,7 @@ struct MultiViewScreen: View {
                 } label: {
                     Image(systemName: l.icon)
                         .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(layout == l ? Color.black : Color.white)
+                        .foregroundStyle(layout == l ? theme.onAccent : Color.white)
                         .frame(width: 40, height: 40)
                         .background(layout == l ? AnyShapeStyle(theme.accentGradient) : AnyShapeStyle(Color.black.opacity(0.55)),
                                     in: Circle())
