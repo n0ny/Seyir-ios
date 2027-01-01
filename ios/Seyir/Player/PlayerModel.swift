@@ -134,6 +134,13 @@ final class PlayerModel: ObservableObject {
     private(set) var handoffActive = false
 
     init(request: PlayRequest) {
+#if DEBUG && VLC4
+        if UserDefaults.standard.bool(forKey: "uiVlcLog") {
+            let l = VLCConsoleLogger()
+            l.level = VLCLogLevel(rawValue: 3) ?? l.level
+            VLCLibrary.shared().loggers = [l]
+        }
+#endif
         self.player = PlayerModel.makePlayer(SubtitleLook.saved)
         self.list = request.list
         self.index = request.list.indices.contains(request.index) ? request.index : 0
@@ -673,7 +680,11 @@ final class PlayerModel: ObservableObject {
         pendingStart = 0
         player.media = media
         player.play()
+#if DEBUG
+        if AppSettings.flag("uiErken", default: true) { goToStart() }
+#else
         goToStart()
+#endif
         if aspect != .fit { applyAspect() }
         updateNowPlaying()
     }

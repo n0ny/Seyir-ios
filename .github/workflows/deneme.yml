@@ -42,13 +42,14 @@ jobs:
           export TEST_RUNNER_SHOTS="$PWD/shots" TEST_RUNNER_DENEME="$PWD/deneme"
           xcrun simctl bootstatus "$CIHAZ" -b | tail -1
           set -o pipefail
-          xcodebuild test-without-building -only-testing:SeyirUITests/DenemeTests/test3Ayarlar -workspace Seyir.xcworkspace -scheme Deneme -configuration Debug \
+          xcodebuild test-without-building -only-testing:SeyirUITests/DenemeTests/test7Devam -workspace Seyir.xcworkspace -scheme Deneme -configuration Debug \
             -destination "id=$CIHAZ" -derivedDataPath build 2>&1 | tee test.log | grep -E "error|Test Case|ADIM|\*\* " | head -150
       - name: Topla
         if: always()
         working-directory: ios
         run: |
-          mkdir -p shots; cp build.log test.log /tmp/sunucu.log shots/ 2>/dev/null || true
+          mkdir -p shots; xcrun simctl spawn "$CIHAZ" log show --last 12m --style compact --predicate 'process == "Seyir"' > shots/vlc.log 2>/dev/null || true
+          cp build.log test.log /tmp/sunucu.log shots/ 2>/dev/null || true
           find ~/Library/Logs/DiagnosticReports -name "Seyir*" -exec cp {} shots/ \; || true
           ls shots | head -80
       - name: Yükle

@@ -302,4 +302,36 @@ final class DenemeTests: XCTestCase {
         wait(2)
         shot("61-favorilere-dondu")
     }
+
+    func kapat() {
+        for _ in 0..<4 {
+            if app.buttons["Kapat"].exists && app.buttons["Kapat"].isHittable { app.buttons["Kapat"].tap(); wait(1.5); return }
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap(); wait(0.7)
+        }
+    }
+
+    /// Kaldığın yerden devam: mp4 film ve dizi, iki yöntemle
+    func test7Devam() {
+        for erken in ["YES", "NO"] {
+            start(["-uiErken", erken, "-uiVlcLog", "YES"])
+            for (sekme, ad) in [("Filmler", "Mavi Hat"), ("Filmler", "Son Fener"), ("Diziler", "Rota")] {
+                tab(sekme); wait(1)
+                app.staticTexts[ad].firstMatch.tap(); wait(2.5)
+                let izle = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'İzle' OR label BEGINSWITH 'Devam et'")).firstMatch
+                print("ADIM \(erken) \(ad) düğme \(izle.label)")
+                izle.tap(); wait(13)
+                kapat()
+                for n in 1...2 {
+                    print("ADIM \(erken) \(ad) devam \(n): \(izle.label)")
+                    izle.tap(); wait(7)
+                    let hata = app.buttons["Tekrar dene"].exists
+                    ok(!hata, "\(erken) \(ad) devam \(n)")
+                    shot("80-\(erken)-\(ad.prefix(3))-\(n)")
+                    kapat()
+                }
+                app.navigationBars.buttons.firstMatch.tap(); wait(1)
+            }
+            app.terminate()
+        }
+    }
 }
