@@ -766,7 +766,8 @@ final class PlayerModel: ObservableObject {
 #else
         let ended = st == .ended || st == .stopped
 #endif
-        if let target = startTarget, !seekLater, !everPlayed, st == .error || ended, Date().timeIntervalSince(startedAt) > 1 {
+        if let target = startTarget, !seekLater, !everPlayed,
+           st == .error || (ended && Date().timeIntervalSince(startedAt) > 3) {
             // İleri sararak açmak bu sunucuda olmadı: önce başlat, oynamaya başlayınca o ana git
             pendingStart = target
             seekLater = true
