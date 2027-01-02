@@ -19,7 +19,7 @@ struct DetailHeader: View {
                 if let url = backdrop ?? poster {
                     RemoteImage(url: url, pixels: backdrop == nil ? 400 : 1280) { img in
                         // Geniş görselin üstü kalsın, taşan kısım alttan kesilsin
-                        Color.clear.overlay(alignment: .top) { img.resizable().scaledToFill() }
+                        Color.clear.overlay(alignment: backdrop == nil ? .center : .top) { img.resizable().scaledToFill() }
                     } placeholder: { theme.surface2 }
                 } else {
                     theme.surface2

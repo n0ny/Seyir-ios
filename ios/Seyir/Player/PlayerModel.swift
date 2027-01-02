@@ -137,6 +137,9 @@ final class PlayerModel: ObservableObject {
     private var quietTicks = 0
     private var lastWork: Int64 = 0
     private var lastRead: Int64 = 0
+    private var lastTime: Int32 = 0
+    /// Açılıştan beri kaç kez ilerleme görüldü
+    private var moves = 0
     private var frozen = false
     /// Filmin en son kesildiği yer (aynı yerde ikinci kez biterse dosya gerçekten orada bitiyordur)
     private var cutAt = -100.0
@@ -467,6 +470,9 @@ final class PlayerModel: ObservableObject {
         let p = custom ?? VLCMediaPlayer()
 #if VLC4
         if let s = look?.size.scale, s != 1 { p.currentSubTitleFontScale = s }
+        // Süre yalnız gerçekten görüntü ya da ses çıktıkça ilerlesin (yoksa yayın donunca da tahminle ilerliyor;
+        // donma anlaşılmaz, filmde yanlış yer kaydedilirdi)
+        p.timeChangeUpdateInterval = 3600
 #endif
         return p
     }
@@ -680,6 +686,8 @@ final class PlayerModel: ObservableObject {
         quietTicks = 0
         lastWork = 0
         lastRead = 0
+        lastTime = 0
+        moves = 0
         frozen = false
         audioTracks = []
         subtitleTracks = []
@@ -946,13 +954,19 @@ final class PlayerModel: ObservableObject {
     private func checkStall() -> Bool {
         guard let c = counters() else { return false }
         if c.read != lastRead { lastRead = c.read; quietTicks = 0 } else { quietTicks += 1 }
-        if c.work != lastWork || c.work == 0 {
+        // Sayaçlar filmde 15 saniyeye kadar geç güncellenebiliyor, süre ise her karede ilerler: ikisi de durmuşsa donmuştur
+        let t = player.time.intValue
+        if c.work != lastWork || t != lastTime {
             lastWork = c.work
+            lastTime = t
+            moves += 1
             stallTicks = 0
             frozen = false
             return false
         }
         stallTicks += 1
+        // Hiç ilerlemeden takılan yayın (açıldı ama görüntü gelmedi) için daha uzun beklenir
+        if moves < 4 { return stallTicks >= 60 && quietTicks >= 40 && recover() }
         if stallTicks == 4 {
             frozen = true
             healthyTicks = 0

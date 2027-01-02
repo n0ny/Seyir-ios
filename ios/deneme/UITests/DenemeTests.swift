@@ -396,6 +396,7 @@ final class DenemeTests: XCTestCase {
 
     func kanal(_ n: String) {
         let t = app.staticTexts[n].firstMatch
+        if !t.exists { for _ in 0..<3 { app.swipeDown(velocity: 1200) }; wait(0.8) }
         if !t.exists { chip("Deneme").tap(); wait(1) }
         ok(scrollTo(t), "\(n) satırı"); t.tap()
     }
@@ -467,6 +468,7 @@ final class DenemeTests: XCTestCase {
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap(); wait(0.6)
             shot("92-\(n)-sonra")
             ok(app.buttons["Tekrar dene"].exists == (n == "Uzak Yıldız"), "\(n) sonucu")
+            if n == "Sessiz Liman" { wait(25); ok(!app.staticTexts["Yeniden bağlanılıyor…"].exists, "film boşuna yeniden bağlanmadı"); shot("92-\(n)-uzun") }
             closePlayer(); wait(1)
             shot("93-\(n)-sayfa")
             ok(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Devam et'")).firstMatch.exists, "\(n) yeri kayıtlı")
@@ -476,7 +478,7 @@ final class DenemeTests: XCTestCase {
 
     /// Zengin film sayfası, "bu bilgi yanlış", dizi sayfası, ana sayfadaki geniş görsel, ayar, alt menü rengi
     func test9Zengin() {
-        start([])
+        start(["-uiPlayerLog", "YES"])
         film("Kuzey Rüzgârı"); wait(2)
         shot("a0-film")
         app.swipeUp(velocity: 400); wait(1)
@@ -487,7 +489,11 @@ final class DenemeTests: XCTestCase {
         shot("a2-fragman")
         for t in ["Close", "Kapat", "Done", "Bitti"] where app.buttons[t].exists { app.buttons[t].tap(); break }
         wait(1.5)
-        oynat(); wait(12); closePlayer(); wait(1)
+        oynat(); wait(30); ok(!app.staticTexts["Yeniden bağlanılıyor…"].exists, "sesli film")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap(); wait(0.5); shot("a2-sesli-film")
+        app.buttons["Duraklat"].tap(); wait(15); app.buttons["Oynat"].firstMatch.tap(); wait(6)
+        ok(!app.staticTexts["Yeniden bağlanılıyor…"].exists && !app.buttons["Tekrar dene"].exists, "duraklatıp devam")
+        closePlayer(); wait(1)
         let w = app.buttons["Bu bilgi yanlış"]
         geri(); tab("Ana sayfa"); wait(2)
         shot("a3-ana-genis")

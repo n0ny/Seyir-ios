@@ -648,7 +648,7 @@ struct PlayerScreen: View {
                 model.togglePause()
                 scheduleHide()
             }
-            .opacity(model.errorText == nil && !model.finished ? 1 : 0)
+            .opacity(model.errorText == nil && !model.finished && model.note == nil ? 1 : 0)
             if model.isLive {
                 if model.canSwitch {
                     roundButton("forward.end.fill", size: side, label: loc("Sonraki kanal", "Next channel")) {
