@@ -51,8 +51,6 @@ struct RootView: View {
 
     var body: some View {
         let theme = settings.theme
-        // Alt menüde seçili sekme tema renginde (tema değişince sayfa yeniden kurulur, yeni renk o zaman alınır)
-        let _ = UITabBar.appearance().tintColor = UIColor(theme.accent)
         ZStack {
             theme.background.ignoresSafeArea()
             if store.playlists.isEmpty {
@@ -123,6 +121,7 @@ struct MainTabs: View {
                 .tag(4)
         }
         .tint(theme.accent)
+        .background(TabBarTint(color: theme.accent, dim: theme.textDim, tab: settings.tab))
         // Ayarlar açıkken ekran okuyucu arkadaki sayfayı okumasın
         .accessibilityHidden(settings.settingsOpen)
         .overlay { SettingsLayer() }

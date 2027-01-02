@@ -200,4 +200,6 @@ struct PlaylistState: Codable {
     var categories: [String: CategoryLayout]?
     /// dizi kimliği → son izlenen bölümün adı ve görseli
     var episodeMarks: [String: EpisodeMark]?
+    /// Ana sayfadaki kartlar için geniş görseller: "m:<film>" / "s:<dizi>" → adres
+    var backdrops: [String: String]?
 }

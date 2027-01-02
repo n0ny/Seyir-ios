@@ -91,6 +91,10 @@ final class AppSettings: ObservableObject {
         didSet { defaults.set(autoNext, forKey: "auto_next") }
     }
 
+    /// Film ve dizi sayfasında TMDB bilgisi (oyuncular, fragman, geniş görsel)
+    @Published var richInfo: Bool {
+        didSet { defaults.set(richInfo, forKey: "rich_info") }
+    }
     /// Filmler ve Diziler'de afişlerin büyüklüğü
     @Published var posterSize: PosterSize {
         didSet { defaults.set(posterSize.rawValue, forKey: "poster_size") }
@@ -138,6 +142,7 @@ final class AppSettings: ObservableObject {
         epgEnabled = AppSettings.flag("epg_enabled", default: true)
         epgShift = d.integer(forKey: "epg_shift")
         onlyWithEPG = d.bool(forKey: "only_with_epg")
+        richInfo = AppSettings.flag("rich_info", default: true)
         posterSize = PosterSize(rawValue: d.string(forKey: "poster_size") ?? "") ?? .large
         startPage = StartPage(rawValue: d.string(forKey: "start_page") ?? "") ?? .home
         Lang.current = (lang == "system") ? Lang.device : lang
@@ -171,6 +176,7 @@ final class AppSettings: ObservableObject {
         epgEnabled = AppSettings.flag("epg_enabled", default: true)
         epgShift = d.integer(forKey: "epg_shift")
         onlyWithEPG = d.bool(forKey: "only_with_epg")
+        richInfo = AppSettings.flag("rich_info", default: true)
         posterSize = PosterSize(rawValue: d.string(forKey: "poster_size") ?? "") ?? .large
         startPage = StartPage(rawValue: d.string(forKey: "start_page") ?? "") ?? .home
     }

@@ -17,7 +17,7 @@ final class DenemeTests: XCTestCase {
 
     func start(_ extra: [String], reset: Bool = false) {
         app.launchArguments = ["-uiDemo", "YES", "-uiXtream", "http://127.0.0.1:8001", "-language", "tr", "-AppleLanguages", "(tr)",
-                               "-resume_on_launch", "NO", "-epg_enabled", "NO"] + extra
+                               "-resume_on_launch", "NO", "-epg_enabled", "NO", "-uiTmdb", "http://127.0.0.1:8001/tmdb.php"] + extra
         app.launch()
         wait(6)
         dismissAlerts()
@@ -392,6 +392,139 @@ final class DenemeTests: XCTestCase {
         app.terminate()
         start(["-language", "en"])
         shot("78-ingilizce")
+    }
+
+    func kanal(_ n: String) {
+        let t = app.staticTexts[n].firstMatch
+        if !t.exists { chip("Deneme").tap(); wait(1) }
+        ok(scrollTo(t), "\(n) satırı"); t.tap()
+    }
+
+    /// Kopan, donan ve hiç açılmayan yayınlar
+    func test7Yayin() {
+        start(["-uiPlayerLog", "YES"])
+        tab("Canlı"); chip("Deneme").tap(); wait(1)
+        for n in ["Kopan Kanal", "Donan Kanal"] {
+            kanal(n); wait(8)
+            shot("80-\(n)-once")
+            var gordu = false
+            for i in 0..<30 {
+                if app.staticTexts["Yeniden bağlanılıyor…"].exists {
+                    if !gordu { shot("81-\(n)-not"); print("ADIM \(n) not göründü \(i)") }
+                    gordu = true
+                } else if gordu { break }
+                wait(0.8)
+            }
+            wait(7)
+            shot("82-\(n)-sonra")
+            ok(!app.buttons["Tekrar dene"].exists && !app.staticTexts["Yeniden bağlanılıyor…"].exists, "\(n) kendiliğinden döndü")
+            closePlayer(); wait(1)
+        }
+        // Sorunsuz kanal 35 saniye: boşuna yeniden bağlanmamalı; arka plana gidip dönünce de
+        kanal("Ses AC3"); wait(20)
+        ok(!app.staticTexts["Yeniden bağlanılıyor…"].exists, "sorunsuz kanal")
+        XCUIDevice.shared.press(.home); wait(10); app.activate(); wait(6)
+        shot("83-arka-plandan-donus")
+        closePlayer(); wait(1)
+        for (i, n) in ["Yasak Kanal", "Kapalı Kanal", "Boş Kanal", "Arızalı Kanal", "Sağır Kanal"].enumerated() {
+            kanal(n); wait(n == "Sağır Kanal" ? 38 : 9)
+            shot("84-neden-\(i)")
+            for e in app.staticTexts.allElementsBoundByIndex where e.label.count > 40 { print("ADIM neden \(n): \(e.label)") }
+            ok(app.buttons["Tekrar dene"].exists, "\(n) hata yazısı")
+            if i == 0 { XCUIDevice.shared.orientation = .landscapeLeft; wait(3); shot("85-neden-yatay"); XCUIDevice.shared.orientation = .portrait; wait(2) }
+            closePlayer(); wait(1)
+        }
+    }
+
+    func film(_ n: String) {
+        tab("Filmler"); wait(1)
+        let t = app.staticTexts[n].firstMatch
+        ok(scrollTo(t), "\(n) filmi"); t.tap(); wait(3)
+    }
+    func oynat() {
+        for t in ["Devam et", "İzle"] {
+            let b = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", t)).firstMatch
+            if b.exists && b.isHittable { b.tap(); return }
+        }
+    }
+    func geri() { let b = app.navigationBars.buttons.firstMatch; if b.exists { b.tap(); wait(1) } }
+
+    /// Yarıda kesilen film kaldığı yerden sürmeli; hiç düzelmezse yer kaybolmamalı
+    func test8KesikFilm() {
+        start(["-uiPlayerLog", "YES"])
+        for n in ["Sessiz Liman", "Uzak Yıldız"] {
+            film(n); oynat(); wait(15)
+            shot("90-\(n)-oynuyor")
+            var gordu = false
+            for _ in 0..<70 {
+                if app.staticTexts["Yeniden bağlanılıyor…"].exists { if !gordu { shot("91-\(n)-not") }; gordu = true }
+                else if app.buttons["Tekrar dene"].exists { break }
+                else if gordu && n == "Sessiz Liman" { break }
+                wait(0.8)
+            }
+            ok(gordu, "\(n): yeniden bağlanma yazısı")
+            wait(8)
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap(); wait(0.6)
+            shot("92-\(n)-sonra")
+            ok(app.buttons["Tekrar dene"].exists == (n == "Uzak Yıldız"), "\(n) sonucu")
+            closePlayer(); wait(1)
+            shot("93-\(n)-sayfa")
+            ok(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Devam et'")).firstMatch.exists, "\(n) yeri kayıtlı")
+            geri()
+        }
+    }
+
+    /// Zengin film sayfası, "bu bilgi yanlış", dizi sayfası, ana sayfadaki geniş görsel, ayar, alt menü rengi
+    func test9Zengin() {
+        start([])
+        film("Kuzey Rüzgârı"); wait(2)
+        shot("a0-film")
+        app.swipeUp(velocity: 400); wait(1)
+        shot("a1-film-alt")
+        app.swipeDown(); wait(0.5)
+        ok(app.buttons["Fragmanı izle"].exists, "fragman düğmesi")
+        app.buttons["Fragmanı izle"].tap(); wait(4)
+        shot("a2-fragman")
+        for t in ["Close", "Kapat", "Done", "Bitti"] where app.buttons[t].exists { app.buttons[t].tap(); break }
+        wait(1.5)
+        oynat(); wait(12); closePlayer(); wait(1)
+        let w = app.buttons["Bu bilgi yanlış"]
+        geri(); tab("Ana sayfa"); wait(2)
+        shot("a3-ana-genis")
+        film("Kuzey Rüzgârı"); wait(1)
+        ok(scrollTo(w), "bu bilgi yanlış düğmesi"); w.tap(); wait(1)
+        shot("a4-soru")
+        app.buttons["Kaldır"].firstMatch.tap(); wait(1)
+        app.swipeDown(); wait(0.6)
+        shot("a5-kaldirildi")
+        ok(!app.buttons["Fragmanı izle"].exists, "TMDB bilgisi kalktı")
+        geri(); film("Son Fener"); shot("a6-eslesmeyen"); geri()
+        tab("Diziler"); wait(1); app.staticTexts["Rota"].firstMatch.tap(); wait(4)
+        shot("a7-dizi")
+        app.swipeUp(velocity: 400); wait(1); shot("a8-dizi-alt")
+        geri()
+        for t in ["Canlı", "Filmler", "Diziler", "Favoriler"] { tab(t); wait(0.6); shot("b0-sekme-\(t)") }
+        app.terminate()
+        for t in ["gece", "okyanus", "gunisigi"] {
+            start(["-theme", t]); shot("b1-tema-\(t)"); film("Yedi Tepe"); wait(1); shot("b2-film-\(t)"); app.terminate()
+        }
+        // Yanlış yazılan https: uygulama http'yi kendisi denemeli
+        start([]); tab("Ayarlar")
+        let a = app.buttons["Zengin film bilgisi (TMDB)"].exists ? app.buttons["Zengin film bilgisi (TMDB)"] : app.switches["Zengin film bilgisi (TMDB)"]
+        app.buttons["Liste ekle"].firstMatch.tap(); wait(1.2)
+        app.segmentedControls.buttons["Xtream Codes"].tap(); wait(0.5)
+        let f = app.textFields
+        for i in 0..<f.count { print("ADIM alan \(i) \(f.element(boundBy: i).placeholderValue ?? "")") }
+        f.element(boundBy: 0).tap(); f.element(boundBy: 0).typeText("Https denemesi")
+        f.element(boundBy: 1).tap(); f.element(boundBy: 1).typeText("https://127.0.0.1:8001")
+        f.element(boundBy: 2).tap(); f.element(boundBy: 2).typeText("u")
+        app.secureTextFields.firstMatch.tap(); app.secureTextFields.firstMatch.typeText("p\n"); wait(0.6)
+        let b = app.buttons["Bağlan"]
+        for _ in 0..<3 where !b.isHittable { app.swipeUp(velocity: 400); wait(0.5) }
+        b.tap(); wait(8)
+        shot("b3-https")
+        ok(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Https denemesi'")).firstMatch.exists, "https yazılan liste http ile eklendi")
+        ok(scrollTo(a), "zengin bilgi ayarı"); shot("b4-ayar")
     }
 
     func closePlayer() {

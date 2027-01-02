@@ -618,6 +618,18 @@ struct SettingsView: View {
                 hint(loc("Dizide bölüm bitince sıradaki bölüm kendiliğinden başlar.",
                          "When an episode ends, the next one starts on its own."))
             }
+
+            Section {
+                Toggle(isOn: $settings.richInfo) {
+                    Label(loc("Zengin film bilgisi (TMDB)", "Rich movie details (TMDB)"), systemImage: "film.stack")
+                        .foregroundStyle(theme.text)
+                }
+                .tint(theme.accent)
+                .listRowBackground(theme.surface)
+            } footer: {
+                hint(loc("Film ve dizi sayfasında oyuncular, fragman ve geniş görsel gösterilir. Kapalıyken film adları TMDB'de aranmaz.",
+                         "Shows the cast, trailer and wide image on movie and series pages. When off, titles aren't looked up on TMDB."))
+            }
         }
     }
 
@@ -901,8 +913,8 @@ struct AboutCard: View {
                                                    "Seyir IPTV does not provide any channels, movies or series. It only plays the list you get from your own provider."))
                     bullet("gift.fill", loc("Tüm özellikler tamamen ücretsizdir. Kilitli özellik, abonelik veya ücretli sürüm yoktur.",
                                             "Every feature is completely free. No locked features, subscriptions or paid versions."))
-                    bullet("film.fill", loc("Film ve dizi bilgileri ile afişler servis sağlayıcından gelir.",
-                                            "Movie and series details and posters come from your provider."))
+                    bullet("film.fill", loc("Film ve dizi listeleri ile afişler servis sağlayıcından gelir. Oyuncu, fragman ve geniş görseller TMDB'den alınır. Bu ürün TMDB API'sini kullanır ancak TMDB tarafından onaylanmamış ya da sertifikalandırılmamıştır.",
+                                            "Movie and series lists and posters come from your provider. Cast, trailers and wide images are provided by TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB."))
                     bullet("play.circle.fill", loc("Oynatma için VLCKit kullanılır (LGPL 2.1 lisanslı). Kaynak kodu: code.videolan.org/videolan/VLCKit",
                                                    "Playback uses VLCKit (licensed under LGPL 2.1). Source code: code.videolan.org/videolan/VLCKit"))
                 }

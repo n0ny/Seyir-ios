@@ -122,7 +122,7 @@ final class EPGStore: ObservableObject {
             } catch {
                 guard !Task.isCancelled, let self, self.loadedFor == p.id else { return }
                 self.loading = false
-                self.errorText = error.localizedDescription
+                self.errorText = Errors.describe(error)
             }
         }
     }

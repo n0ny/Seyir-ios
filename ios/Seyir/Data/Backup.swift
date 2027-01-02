@@ -16,7 +16,7 @@ enum Backup {
     /// Yedeğe giren ayar anahtarları (PIN özeti dahil: geri yüklenince kilitler korunsun)
     static let settingKeys = ["theme", "language", "boost_default", "buffer_ms", "live_format", "audio_lang",
                               "auto_next", "bg_audio", "epg_enabled", "epg_shift", "only_with_epg",
-                              "resume_on_launch", "aspect_mode", "sort_movies", "sort_series", "poster_size", "start_page",
+                              "resume_on_launch", "aspect_mode", "sort_movies", "sort_series", "poster_size", "start_page", "rich_info",
                               SubtitleLook.sizeKey, SubtitleLook.colorKey, SubtitleLook.backgroundKey, "hide_locked", "pin_ask", "pin_hash", "pin_salt"]
 
     static func make() -> Data? {
@@ -47,7 +47,7 @@ enum Backup {
         let d = UserDefaults.standard
         if let a = file.activeId { d.set(a, forKey: "active_playlist") }
         let ints: Set<String> = ["boost_default", "buffer_ms", "epg_shift"]
-        let bools: Set<String> = ["auto_next", "bg_audio", "epg_enabled", "only_with_epg", "resume_on_launch", "hide_locked"]
+        let bools: Set<String> = ["auto_next", "bg_audio", "epg_enabled", "only_with_epg", "resume_on_launch", "hide_locked", "rich_info"]
         for (k, v) in file.settings where settingKeys.contains(k) {
             if ints.contains(k) { d.set(Int(v) ?? 0, forKey: k) }
             else if bools.contains(k) { d.set(v == "1" || v.lowercased() == "true", forKey: k) }
