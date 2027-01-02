@@ -683,11 +683,7 @@ final class PlayerModel: ObservableObject {
         pendingStart = 0
         player.media = media
         player.play()
-#if DEBUG
-        if AppSettings.flag("uiErken", default: true) && !seekLater { goToStart() }
-#else
         if !seekLater { goToStart() }
-#endif
         if aspect != .fit { applyAspect() }
         updateNowPlaying()
     }
