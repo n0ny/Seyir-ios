@@ -4,7 +4,7 @@ D=os.path.dirname(os.path.abspath(__file__)); B='http://127.0.0.1:8001'
 T=['Kuzey Rüzgârı','Son Fener','Gece Treni','Yedi Tepe','Mavi Hat','Sessiz Liman','Kum Saati','Uzak Yıldız','Dağ Evi','Liman Sokağı','Dördüncü Kat','Rota']
 BAYRAK=set(); SAY={}; GUNLUK=open('/tmp/sunucu.log','a',buffering=1)
 def yaz(*a): GUNLUK.write(time.strftime('%H:%M:%S ')+' '.join(map(str,a))+'\n')
-KANAL=[(101,'Kuzey TV','9','k1'),(102,'Deniz TV','9','k2'),(103,'Orman TV','9','k3'),(104,'Ses AC3','8','ac3'),(107,'Ses EAC3','8','eac3'),(108,'Ses MP2','8','mp2'),(109,'Ses Karisik','8','karisik'),(110,'Ses AAC','8','aac'),(151,'Yasak Kanal','8','yasak'),(152,'Kapalı Kanal','8','kapali'),(153,'Boş Kanal','8','bos'),(154,'Arızalı Kanal','8','ariza'),(155,'Sağır Kanal','8','sagir'),(105,'Donan Kanal','8','donan'),(106,'Kopan Kanal','8','kopan')]+[(110+i,f'Uzun Liste {i}',str(20+i%14),'k%d'%(1+i%3)) for i in range(1,41)]
+KANAL=[(101,'Kuzey TV','9','k1'),(102,'Deniz TV','9','k2'),(103,'Orman TV','9','k3'),(104,'Ses AC3','8','ac3'),(107,'Ses EAC3','8','eac3'),(108,'Ses MP2','8','mp2'),(109,'Ses Karisik','8','karisik'),(110,'Ses AAC','8','aac'),(151,'Yasak Kanal','8','yasak'),(152,'Kapalı Kanal','8','kapali'),(153,'Boş Kanal','8','bos'),(154,'Arızalı Kanal','8','ariza'),(155,'Sağır Kanal','8','sagir'),(105,'Donan Kanal','8','donan'),(106,'Kopan Kanal','8','kopan'),(156,'Kopan İkinci','8','kopan2')]+[(110+i,f'Uzun Liste {i}',str(20+i%14),'k%d'%(1+i%3)) for i in range(1,41)]
 TUR={k[0]:k[3] for k in KANAL}
 M3U='#EXTM3U\n'+''.join(f'#EXTINF:-1 group-title="{g}",{n}\n{B}{y}\n' for g,n,y in [('Ulusal','Kuzey TV','/canli/k1.ts'),('Ulusal','Deniz TV','/canli/k2.ts'),('Deneme','Dash Kanal','/dash/yayin.mpd'),('Deneme','Bozuk Dash','/bozuk.mpd'),('Deneme','Ism Kanal','/yok.ism/Manifest'),('Deneme','Ses AC3','/canli/ac3.ts'),('Deneme','Orman TV','/canli/k3.ts')])
 def canli(s,tur):
@@ -14,14 +14,14 @@ def canli(s,tur):
         s.send_response({'yasak':403,'kapali':404,'ariza':503}[tur]); s.send_header('Content-Length','0'); s.end_headers(); return
     if tur=='bos': b=b'<html><body>offline</body></html>'; s.send_response(200); s.send_header('Content-Type','text/html'); s.send_header('Content-Length',str(len(b))); s.end_headers(); s.wfile.write(b); return
     if tur=='sagir': time.sleep(60); return
-    v=open(f'{D}/canli/'+{'donan':'k1','kopan':'k2'}.get(tur,tur)+'.ts','rb').read(); sn=60 if tur in ('ac3','eac3','mp2','karisik','aac') else 200; hiz=len(v)//sn
+    v=open(f'{D}/canli/'+{'donan':'k1','kopan':'k2','kopan2':'k3'}.get(tur,tur)+'.ts','rb').read(); sn=60 if tur in ('ac3','eac3','mp2','karisik','aac') else 200; hiz=len(v)//sn
     s.send_response(200); s.send_header('Content-Type','video/mp2t'); s.end_headers()
     t0=time.time(); i=0; on=6
     try:
         while i<len(v):
             gecen=time.time()-t0
             if n==1 and tur=='donan' and gecen>12: yaz('donan: veri kesildi'); time.sleep(90); return
-            if n==1 and tur=='kopan' and gecen>12: yaz('kopan: bağlantı kapatıldı'); return
+            if n==1 and tur.startswith('kopan') and gecen>12: yaz('kopan: bağlantı kapatıldı'); return
             hedef=min(len(v),int((gecen+on)*hiz)//188*188)
             if hedef>i: s.wfile.write(v[i:hedef]); i=hedef
             time.sleep(.2)

@@ -4,16 +4,28 @@ import Network
 /// İnternet var mı (yayın koptuğunda bağlantının gelmesi beklensin diye)
 final class NetWatch {
     static let shared = NetWatch()
-    private(set) var online = true
+    private var reachable = true
     private let monitor = NWPathMonitor()
 
     private init() {
         monitor.pathUpdateHandler = { [weak self] p in
             let on = p.status != .unsatisfied
-            DispatchQueue.main.async { self?.online = on }
+            DispatchQueue.main.async { self?.reachable = on }
         }
         monitor.start(queue: DispatchQueue(label: "seyir.ag"))
     }
+
+    var online: Bool {
+#if DEBUG
+        // Deneme: -uiOffline 60 → ilk oynatmadan sonra 60 saniye internet yokmuş gibi
+        let fake = UserDefaults.standard.double(forKey: "uiOffline")
+        if fake > 0 && Date().timeIntervalSince(born) < fake { return false }
+#endif
+        return reachable
+    }
+#if DEBUG
+    private let born = Date()
+#endif
 }
 
 /// VLC yayının neden açılmadığını söylemez. Açılmayan adrese bir kez de buradan sorulur ve sebep kullanıcıya yazılır.

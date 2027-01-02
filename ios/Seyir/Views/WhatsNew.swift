@@ -3,7 +3,7 @@ import SwiftUI
 /// "Bu sürümde neler yeni": güncellemeden sonra bir kez, ayrıca Ayarlar'dan açılır. Yeni kurulumda gösterilmez.
 enum WhatsNew {
     /// Yeni maddeler yazılınca bir artırılır
-    static let revision = 1
+    static let revision = 2
     private static let key = "yenilik_gorulen"
 
     static var pending: Bool { UserDefaults.standard.integer(forKey: key) < revision }
@@ -11,12 +11,11 @@ enum WhatsNew {
 
     static var items: [String] {
         [
-            loc("Ana sayfa geldi: kaldığın yer, favori kanalların ve yeni eklenenler bir arada", "New home page: pick up where you left off, your favorite channels and what's new"),
-            loc("Kategoriye basılı tutunca sırasını değiştirebilir, gizleyebilirsin", "Long-press a category to move or hide it"),
-            loc("Filmleri ve dizileri puana, yıla ya da tarihe göre sırala", "Sort movies and series by rating, year or date"),
-            loc("Altyazının boyutunu, rengini ve arka planını seç", "Choose the size, color and background of subtitles"),
-            loc("Listeni telefonundaki dosyadan ekleyebilirsin", "You can add your list from a file on your phone"),
-            loc("Yarım kalan film artık tam kaldığın dakikadan açılır", "Unfinished movies now open at the exact minute you left"),
+            loc("Bağlantı kopunca ya da kanal donunca kendiliğinden yeniden bağlanır; film kaldığı yerden sürer", "Reconnects on its own when the connection drops or a channel freezes; movies continue where they stopped"),
+            loc("Açılmayan yayında sebebi yazar: kanal kapalı, sağlayıcı izin vermiyor ya da internet yok", "When a stream won't open, it tells you why: channel offline, denied by your provider or no internet"),
+            loc("Film ve dizi sayfasında oyuncular, fragman ve geniş görsel var", "Movie and series pages show the cast, the trailer and a wide image"),
+            loc("Ana sayfadaki büyük kart artık filmin geniş görselini gösteriyor", "The big card on the home page now shows the movie's wide image"),
+            loc("Liste adresi http ile açılmazsa https, https ile açılmazsa http kendiliğinden denenir", "If your list address doesn't open with http, https is tried automatically, and the other way round"),
         ]
     }
 }

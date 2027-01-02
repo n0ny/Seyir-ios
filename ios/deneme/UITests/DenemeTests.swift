@@ -394,17 +394,27 @@ final class DenemeTests: XCTestCase {
         shot("78-ingilizce")
     }
 
+    /// Kategori çipi ekranda değilse şeridi kaydır
+    func grup(_ n: String) {
+        let c = chip(n)
+        for _ in 0..<8 where c.frame.maxX > app.frame.width - 10 || c.frame.minX < 0 {
+            let y = c.frame.midY / app.frame.height
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: y)).press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: y))); wait(0.8)
+        }
+        c.tap(); wait(1)
+    }
+
     func kanal(_ n: String) {
         let t = app.staticTexts[n].firstMatch
         if !t.exists { for _ in 0..<3 { app.swipeDown(velocity: 1200) }; wait(0.8) }
-        if !t.exists { chip("Deneme").tap(); wait(1) }
+        if !t.exists { grup("Deneme") }
         ok(scrollTo(t), "\(n) satırı"); t.tap()
     }
 
     /// Kopan, donan ve hiç açılmayan yayınlar
     func test7Yayin() {
         start(["-uiPlayerLog", "YES"])
-        tab("Canlı"); chip("Deneme").tap(); wait(1)
+        tab("Canlı"); grup("Deneme")
         for n in ["Kopan Kanal", "Donan Kanal"] {
             kanal(n); wait(8)
             shot("80-\(n)-once")
@@ -435,6 +445,17 @@ final class DenemeTests: XCTestCase {
             if i == 0 { XCUIDevice.shared.orientation = .landscapeLeft; wait(3); shot("85-neden-yatay"); XCUIDevice.shared.orientation = .portrait; wait(2) }
             closePlayer(); wait(1)
         }
+    }
+
+    /// İnternet yokken bekler, gelince kendiliğinden bağlanır
+    func testACevrimdisi() {
+        start(["-uiPlayerLog", "YES", "-uiOffline", "42"])
+        tab("Canlı"); grup("Deneme"); kanal("Kopan İkinci")
+        let n = app.staticTexts["İnternet bağlantısı yok. Gelince devam edecek."]
+        ok(n.waitForExistence(timeout: 30), "çevrimdışı yazısı"); wait(1); shot("86-cevrimdisi")
+        for _ in 0..<40 where n.exists { wait(1) }
+        wait(8); shot("87-geldi")
+        ok(!n.exists && !app.staticTexts["Yeniden bağlanılıyor…"].exists && !app.buttons["Tekrar dene"].exists, "internet gelince sürdü")
     }
 
     func film(_ n: String) {
@@ -491,7 +512,9 @@ final class DenemeTests: XCTestCase {
         wait(1.5)
         oynat(); wait(30); ok(!app.staticTexts["Yeniden bağlanılıyor…"].exists, "sesli film")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap(); wait(0.5); shot("a2-sesli-film")
-        app.buttons["Duraklat"].tap(); wait(15); app.buttons["Oynat"].firstMatch.tap(); wait(6)
+        app.buttons["Duraklat"].tap(); wait(15)
+        if !app.buttons["Oynat"].exists { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap(); wait(0.7) }
+        app.buttons["Oynat"].firstMatch.tap(); wait(6)
         ok(!app.staticTexts["Yeniden bağlanılıyor…"].exists && !app.buttons["Tekrar dene"].exists, "duraklatıp devam")
         closePlayer(); wait(1)
         let w = app.buttons["Bu bilgi yanlış"]
