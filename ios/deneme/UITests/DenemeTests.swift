@@ -78,12 +78,17 @@ final class DenemeTests: XCTestCase {
         app.terminate()
     }
 
+    /// Yavaş makinede uzun basma bazen dokunma sayılıyor
+    func basili(_ e: XCUIElement) {
+        for _ in 0..<3 { e.press(forDuration: 1.6); wait(1); if app.buttons["Gizle"].exists { return } }
+    }
+
     func test1Kategoriler() {
         start([]); tab("Canlı")
         shot("01-canli")
         let d = chip("Deneme")
         ok(d.exists, "Deneme çipi var")
-        d.press(forDuration: 1.2); wait(1)
+        basili(d)
         shot("02-menu")
         app.buttons["Gizle"].tap(); wait(1.2)
         shot("03-gizlendi")
@@ -91,11 +96,11 @@ final class DenemeTests: XCTestCase {
         ok(!app.staticTexts["Ses AC3"].exists, "gizlenen kategorinin kanalı Tümü'nde yok")
         app.buttons["Geri al"].tap(); wait(1.2)
         ok(chip("Deneme").exists, "geri geldi")
-        chip("Haber").press(forDuration: 1.2); wait(1)
+        basili(chip("Haber"))
         app.buttons["En başa al"].tap(); wait(1.2)
         ok(chip("Haber").frame.minX < chip("Ulusal").frame.minX, "Haber başa geçti")
         shot("04-basa")
-        chip("Ulusal").press(forDuration: 1.2); wait(1)
+        basili(chip("Ulusal"))
         app.buttons["Sırasını değiştir"].tap(); wait(1.8)
         shot("05-duzenle")
         let eyes = app.buttons.matching(NSPredicate(format: "label == 'Gizle'"))
@@ -508,9 +513,9 @@ final class DenemeTests: XCTestCase {
     /// Veri gelmeyi kesen ama bağlantısı kapanmayan film
     func testBDonanFilm() {
         start(["-uiPlayerLog", "YES"])
-        film("Gece Treni"); oynat()
+        film("Kum Saati"); oynat()
         var gordu = false
-        for _ in 0..<110 {
+        for _ in 0..<160 {
             if app.staticTexts["Yeniden bağlanılıyor…"].exists { if !gordu { shot("94-donan-film-not") }; gordu = true } else if gordu { break }
             wait(0.4)
         }

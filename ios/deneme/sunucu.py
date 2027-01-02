@@ -88,11 +88,11 @@ class H(http.server.BaseHTTPRequestHandler):
         elif u.path.endswith(('.mp4','.mkv')):
             yaz('DOSYA',u.path,s.headers.get('Range'),s.headers.get('User-Agent'))
             ad=os.path.basename(u.path)
-            if ad=='3.mkv' and not KESIK.get(ad):
+            if ad=='7.mp4' and not KESIK.get(ad):
                 # Donan film: 20 saniyelik veriden sonra bağlantı açık kalır ama veri gelmez
-                v=open(D+'/film-alt.mkv','rb').read(); r=s.headers.get('Range'); a0=int(r.split('=')[1].split('-')[0]) if r else 0; sinir=len(v)*20//180
+                v=open(D+'/film-ses.mp4','rb').read(); r=s.headers.get('Range'); a0=int(r.split('=')[1].split('-')[0]) if r else 0; bas=v.find(b'mdat'); sinir=bas+(len(v)-bas)*30//180
                 if a0<sinir:
-                    s.send_response(206 if r else 200); s.send_header('Content-Type','video/x-matroska'); s.send_header('Accept-Ranges','bytes'); s.send_header('Content-Length',str(len(v)-a0))
+                    s.send_response(206 if r else 200); s.send_header('Content-Type','video/mp4'); s.send_header('Accept-Ranges','bytes'); s.send_header('Content-Length',str(len(v)-a0))
                     if r: s.send_header('Content-Range',f'bytes {a0}-{len(v)-1}/{len(v)}')
                     s.end_headers(); s.close_connection=True; t0=time.time()
                     try:
@@ -117,7 +117,7 @@ class H(http.server.BaseHTTPRequestHandler):
                     try: s.wfile.write(v[a0:sinir]); s.wfile.flush(); time.sleep(12); yaz(ad,'kesildi')
                     except Exception as e: yaz(ad,'istemci kapattı',e); return
                     KESIK[ad]=time.time(); s.connection.shutdown(2); return
-            v=open(D+('/film-alt.mkv' if u.path.endswith('.mkv') else '/film.mp4'),'rb').read(); r=s.headers.get('Range'); a0=int(r.split('=')[1].split('-')[0]) if r else 0; b=v[a0:]
+            v=open(D+('/film-alt.mkv' if u.path.endswith('.mkv') else '/film-ses.mp4' if ad=='7.mp4' else '/film.mp4'),'rb').read(); r=s.headers.get('Range'); a0=int(r.split('=')[1].split('-')[0]) if r else 0; b=v[a0:]
             if a0>=len(v): s.send_response(416); s.send_header('Content-Range',f'bytes */{len(v)}'); s.send_header('Content-Length','0'); s.end_headers(); return
             s.send_response(206 if r else 200); s.send_header('Content-Type','video/mp4'); s.send_header('Accept-Ranges','bytes'); s.send_header('Content-Length',str(len(b)))
             if r: s.send_header('Content-Range',f'bytes {a0}-{len(v)-1}/{len(v)}')
