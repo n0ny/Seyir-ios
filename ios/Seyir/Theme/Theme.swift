@@ -30,6 +30,9 @@ struct AppTheme: Identifiable, Equatable {
 
     var name: String { loc(tr, en) }
 
+    /// Yıldızlar: açık temada sarı okunmuyor, koyu sarı olur
+    var star: Color { isDark ? .yellow : Color(hex: 0xD98A00) }
+
     var background: LinearGradient {
         LinearGradient(colors: [bgTop, bgBottom], startPoint: .top, endPoint: .bottom)
     }

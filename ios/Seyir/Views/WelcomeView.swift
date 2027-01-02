@@ -22,7 +22,7 @@ struct WelcomeView: View {
                     features
                     VStack(spacing: 18) {
                         ListPrivacyNote()
-                        madeIn
+                        MadeInTurkiye()
                     }
                     .padding(.horizontal, 6)
                 }
@@ -172,32 +172,6 @@ struct WelcomeView: View {
         .padding(.horizontal, 12)
         .padding(.vertical, 12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-    }
-
-    // MARK: - Alt
-
-    private var madeIn: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 10) {
-                Rectangle().fill(theme.border).frame(height: 1)
-                TurkishFlag(height: 13)
-                Text(loc("TÜRKİYE'DE GELİŞTİRİLDİ", "MADE IN TÜRKİYE"))
-                    .font(.system(size: 11, weight: .semibold))
-                    .kerning(1.2)
-                    .foregroundStyle(theme.textDim)
-                    .fixedSize()
-                Rectangle().fill(theme.border).frame(height: 1)
-            }
-            Text("Barış Güreşçi")
-                .font(.system(size: 20, weight: .bold))
-                .foregroundStyle(theme.text)
-                .padding(.top, 10)
-            Text(loc("Daima ücretsiz. Daima reklamsız.", "Always free. Always ad-free."))
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(theme.accent)
-                .padding(.top, 4)
-        }
-        .padding(.bottom, 12)
     }
 
     @MainActor

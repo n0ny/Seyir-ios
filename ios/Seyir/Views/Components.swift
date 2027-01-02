@@ -83,6 +83,36 @@ struct TurkishFlag: View {
     }
 }
 
+// MARK: - İmza (giriş ekranı ve gizlilik sayfasının altı)
+
+struct MadeInTurkiye: View {
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 10) {
+                Rectangle().fill(theme.border).frame(height: 1)
+                TurkishFlag(height: 13)
+                Text(loc("TÜRKİYE'DE GELİŞTİRİLDİ", "MADE IN TÜRKİYE"))
+                    .font(.system(size: 11, weight: .semibold))
+                    .kerning(1.2)
+                    .foregroundStyle(theme.textDim)
+                    .fixedSize()
+                Rectangle().fill(theme.border).frame(height: 1)
+            }
+            Text("Barış Güreşçi")
+                .font(.system(size: 20, weight: .bold))
+                .foregroundStyle(theme.text)
+                .padding(.top, 10)
+            Text(loc("Daima ücretsiz. Daima reklamsız.", "Always free. Always ad-free."))
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(theme.accent)
+                .padding(.top, 4)
+        }
+        .padding(.bottom, 12)
+    }
+}
+
 // MARK: - Kanal logosu
 
 struct ChannelLogo: View {
@@ -95,14 +125,7 @@ struct ChannelLogo: View {
             RoundedRectangle(cornerRadius: size * 0.22, style: .continuous)
                 .fill(theme.surface2)
             if let url = channel.logoURL {
-                AsyncImage(url: url, transaction: Transaction(animation: .easeOut(duration: 0.2))) { phase in
-                    switch phase {
-                    case .success(let img):
-                        img.resizable().scaledToFit().padding(size * 0.1)
-                    default:
-                        initials
-                    }
-                }
+                RemoteImage(url: url, pixels: 320) { $0.resizable().scaledToFit().padding(size * 0.1) } placeholder: { initials }
             } else {
                 initials
             }

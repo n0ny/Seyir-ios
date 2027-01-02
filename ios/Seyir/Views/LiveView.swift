@@ -656,7 +656,7 @@ struct ChannelRow: View {
             Button(action: onFavorite) {
                 Image(systemName: isFavorite ? "star.fill" : "star")
                     .font(.title3)
-                    .foregroundStyle(isFavorite ? Color.yellow : theme.textDim.opacity(0.7))
+                    .foregroundStyle(isFavorite ? theme.star : theme.textDim.opacity(0.7))
                     .frame(width: 40, height: 40)
                     .contentShape(Rectangle())
             }

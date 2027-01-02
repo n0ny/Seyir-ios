@@ -338,7 +338,7 @@ final class DenemeTests: XCTestCase {
 
     /// Ana sayfa: yarım kalan film ve dizi, favoriler, temalar, neler yeni
     func test6AnaSayfa() {
-        start([])
+        start(["-uiVlcLog", "YES"])
         tab("Ayarlar")
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Deneme' OR label BEGINSWITH '127'")).firstMatch.tap(); wait(3)
         tab("Canlı")
@@ -362,6 +362,18 @@ final class DenemeTests: XCTestCase {
         app.swipeDown(); app.swipeDown(); app.swipeDown(); wait(1)
         app.buttons.matching(NSPredicate(format: "label CONTAINS 'Devam et'")).firstMatch.tap(); wait(7)
         shot("73-devam-dizi")
+        ok(!app.buttons["Tekrar dene"].exists, "ana sayfadan dizi devam")
+        closePlayer()
+        if app.navigationBars.buttons.firstMatch.exists { app.navigationBars.buttons.firstMatch.tap(); wait(1) }
+        for n in 1...2 {
+            app.buttons.matching(NSPredicate(format: "label CONTAINS 'Devam et'")).firstMatch.tap(); wait(7)
+            ok(!app.buttons["Tekrar dene"].exists, "ana sayfadan dizi devam tekrar \(n)")
+            closePlayer()
+            if app.navigationBars.buttons.firstMatch.exists { app.navigationBars.buttons.firstMatch.tap(); wait(1) }
+        }
+        app.staticTexts["Mavi Hat"].firstMatch.tap(); wait(7)
+        shot("73-devam-film")
+        ok(!app.buttons["Tekrar dene"].exists, "ana sayfadan film devam")
         closePlayer()
         for t in app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Tümü'")).allElementsBoundByIndex.prefix(1) { t.tap() }
         wait(1.5)

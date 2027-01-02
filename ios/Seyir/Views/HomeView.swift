@@ -251,9 +251,7 @@ struct HomeImage: View {
         // Görselin kendi ölçüsü kutuyu büyütmesin
         theme.surface2.overlay {
             if let url {
-                AsyncImage(url: url) { phase in
-                    if case .success(let img) = phase { img.resizable().scaledToFill() }
-                }
+                RemoteImage(url: url, pixels: 1000) { $0.resizable().scaledToFill() } placeholder: { Color.clear }
             }
         }
         .clipped()

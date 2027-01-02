@@ -69,7 +69,9 @@ class H(http.server.BaseHTTPRequestHandler):
         elif u.path.startswith('/dash/'): yaz(u.path); b=open(f'{D}/canli/dash/'+os.path.basename(u.path),'rb').read(); t='application/dash+xml' if u.path.endswith('.mpd') else 'video/mp4'
         elif u.path.startswith('/bayrak/'): BAYRAK.add(os.path.basename(u.path)); b=b'ok'; t='text/plain'
         elif u.path.endswith(('.mp4','.mkv')):
+            yaz('DOSYA',u.path,s.headers.get('Range'),s.headers.get('User-Agent'))
             v=open(D+('/film-alt.mkv' if u.path.endswith('.mkv') else '/film.mp4'),'rb').read(); r=s.headers.get('Range'); a0=int(r.split('=')[1].split('-')[0]) if r else 0; b=v[a0:]
+            if a0>=len(v): s.send_response(416); s.send_header('Content-Range',f'bytes */{len(v)}'); s.send_header('Content-Length','0'); s.end_headers(); return
             s.send_response(206 if r else 200); s.send_header('Content-Type','video/mp4'); s.send_header('Accept-Ranges','bytes'); s.send_header('Content-Length',str(len(b)))
             if r: s.send_header('Content-Range',f'bytes {a0}-{len(v)-1}/{len(v)}')
             s.end_headers()

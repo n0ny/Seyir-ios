@@ -121,6 +121,8 @@ final class PlayerModel: ObservableObject {
     /// VLC 4: kaldığın yere, yayın başlayınca gidilir (saniye; gidilince nil)
     private var startTarget: Double?
     private var startTries = 0
+    /// Kaldığın yerden açılamayan yayın bir kez de baştan açılıp sonra ilerletilir
+    private var seekLater = false
     private var sleepEnd: Date?
     private var viewSize: CGSize = .zero
     // Arka plan
@@ -134,6 +136,13 @@ final class PlayerModel: ObservableObject {
     private(set) var handoffActive = false
 
     init(request: PlayRequest) {
+#if DEBUG && VLC4
+        if UserDefaults.standard.bool(forKey: "uiVlcLog") {
+            let l = VLCConsoleLogger()
+            l.level = VLCLogLevel(rawValue: 3) ?? l.level
+            VLCLibrary.shared().loggers = [l]
+        }
+#endif
         self.player = PlayerModel.makePlayer(SubtitleLook.saved)
         self.list = request.list
         self.index = request.list.indices.contains(request.index) ? request.index : 0
@@ -312,6 +321,7 @@ final class PlayerModel: ObservableObject {
 
     func play(at i: Int) {
         guard list.indices.contains(i) else { return }
+        seekLater = false
         if isLive && i != index && list.indices.contains(index) { previousIndex = index }
         index = i
         reconnects = 0
@@ -673,7 +683,11 @@ final class PlayerModel: ObservableObject {
         pendingStart = 0
         player.media = media
         player.play()
-        goToStart()
+#if DEBUG
+        if AppSettings.flag("uiErken", default: true) && !seekLater { goToStart() }
+#else
+        if !seekLater { goToStart() }
+#endif
         if aspect != .fit { applyAspect() }
         updateNowPlaying()
     }
@@ -752,6 +766,13 @@ final class PlayerModel: ObservableObject {
 #else
         let ended = st == .ended || st == .stopped
 #endif
+        if let target = startTarget, !seekLater, !everPlayed, st == .error || ended, Date().timeIntervalSince(startedAt) > 1 {
+            // İleri sararak açmak bu sunucuda olmadı: önce başlat, oynamaya başlayınca o ana git
+            pendingStart = target
+            seekLater = true
+            if let ch = current { open(ch) }
+            return
+        }
         if st == .error {
             fail(loc("Yayın açılamadı. Kanal şu an yayında olmayabilir.",
                      "Could not open the stream. The channel may be offline right now."))

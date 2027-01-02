@@ -70,13 +70,8 @@ struct PrivacyView: View {
                         }
                     }
 
-                    VStack(spacing: 2) {
-                        Text("Barış Güreşçi")
-                            .font(.custom("SnellRoundhand-Bold", size: 24))
-                            .foregroundStyle(theme.accentGradient)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 8)
+                    MadeInTurkiye()
+                        .padding(.top, 8)
                 }
                 .padding(16)
             }

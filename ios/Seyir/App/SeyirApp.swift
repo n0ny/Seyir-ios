@@ -51,6 +51,8 @@ struct RootView: View {
 
     var body: some View {
         let theme = settings.theme
+        // Alt menüde seçili sekme tema renginde (tema değişince sayfa yeniden kurulur, yeni renk o zaman alınır)
+        let _ = UITabBar.appearance().tintColor = UIColor(theme.accent)
         ZStack {
             theme.background.ignoresSafeArea()
             if store.playlists.isEmpty {

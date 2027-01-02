@@ -30,7 +30,8 @@ struct DetailHeader: View {
             .frame(height: hSize == .regular ? 380 : 230)
             .frame(maxWidth: .infinity)
             .clipped()
-            .blur(radius: backdrop == nil ? 18 : 0)
+            .blur(radius: backdrop == nil ? 18 : 0, opaque: true)
+            .clipped()
             .overlay(
                 LinearGradient(colors: [.clear, theme.bgTop.opacity(0.7), theme.bgTop],
                                startPoint: .top, endPoint: .bottom)
@@ -68,7 +69,7 @@ struct DetailHeader: View {
                     if let r = rating, r > 0 {
                         Label(String(format: "%.1f", r), systemImage: "star.fill")
                             .font(.footnote.weight(.bold))
-                            .foregroundStyle(Color.yellow)
+                            .foregroundStyle(theme.star)
                     }
                 }
                 Spacer(minLength: 0)
@@ -162,7 +163,7 @@ struct FavoriteButton: View {
         Button(action: action) {
             Image(systemName: on ? "star.fill" : "star")
                 .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(on ? Color.yellow : theme.text)
+                .foregroundStyle(on ? theme.star : theme.text)
                 .frame(width: 52, height: 52)
                 .background(theme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         }
@@ -441,9 +442,7 @@ struct SeriesDetailView: View {
             ZStack(alignment: .bottomLeading) {
                 Group {
                     if let s = ep.image, let url = URL(string: s) {
-                        AsyncImage(url: url) { phase in
-                            if case .success(let img) = phase { img.resizable().scaledToFill() } else { theme.surface2 }
-                        }
+                        RemoteImage(url: url, pixels: 400) { $0.resizable().scaledToFill() } placeholder: { theme.surface2 }
                     } else {
                         theme.surface2.overlay(Image(systemName: "play.fill").foregroundStyle(theme.textDim))
                     }

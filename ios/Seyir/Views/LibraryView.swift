@@ -420,14 +420,7 @@ struct PosterCard: View {
                                 .font(.system(size: 28))
                                 .foregroundStyle(theme.textDim)
                         } else if let url {
-                            AsyncImage(url: url) { phase in
-                                switch phase {
-                                case .success(let img):
-                                    img.resizable().scaledToFill()
-                                default:
-                                    placeholder
-                                }
-                            }
+                            RemoteImage(url: url, pixels: 700) { $0.resizable().scaledToFill() } placeholder: { placeholder }
                         } else {
                             placeholder
                         }

@@ -138,7 +138,7 @@ struct FavoritesView: View {
                 Spacer()
                 Image(systemName: "star.fill")
                     .font(.caption)
-                    .foregroundStyle(Color.yellow)
+                    .foregroundStyle(theme.star)
             }
             Text(ch.name)
                 .font(.subheadline.weight(.semibold))
