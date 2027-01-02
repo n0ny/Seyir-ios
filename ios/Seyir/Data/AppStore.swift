@@ -23,6 +23,10 @@ final class AppStore: ObservableObject {
     @Published private(set) var progress: [String: WatchProgress] = [:]
     @Published private(set) var lastEpisode: [String: String] = [:]
     @Published private(set) var locks: Set<String> = []
+    private(set) var episodeMarks: [String: EpisodeMark] = [:]
+    /// Ana sayfadaki "yeni eklenenler"
+    @Published private(set) var feed = HomeFeed()
+    private var feedRun = 0
     /// Etkin listenin yayın akışı adresi
     @Published private(set) var epgURL: String?
     /// Kategori düzeni (sıra ve gizlenenler): "live", "vod", "ser"
@@ -41,6 +45,9 @@ final class AppStore: ObservableObject {
     private var seriesSortRun = 0
 
     private(set) var byKey: [String: Channel] = [:]
+    /// Film anahtarı / dizi kimliği → listedeki yeri (ana sayfa on binlerce filmi her çizimde taramasın)
+    private var movieIndex: [String: Int] = [:]
+    private var seriesIndex: [String: Int] = [:]
     /// Grup başına adet (çiplerde gösterilir)
     private(set) var groupCounts: [String: Int] = [:]
     private(set) var movieGroupCounts: [String: Int] = [:]
@@ -140,6 +147,7 @@ final class AppStore: ObservableObject {
         activeId = p.id
         sortedMovies = nil
         sortedSeries = nil
+        feed = HomeFeed()
         justHidden = nil
         UserDefaults.standard.set(p.id, forKey: "active_playlist")
         restoreState(for: p)
@@ -171,6 +179,7 @@ final class AppStore: ObservableObject {
             lastEpisode = [:]
             locks = []
             layouts = [:]
+            episodeMarks = [:]
             justHidden = nil
             if let first = playlists.first {
                 select(first)
@@ -418,9 +427,13 @@ final class AppStore: ObservableObject {
     func progress(for key: String) -> WatchProgress? { progress[key] }
 
     /// Oynatıcı birkaç saniyede bir çağırır. %95'i geçince "izlendi" sayılır ve kayıt silinir.
-    func saveProgress(key: String, position: Double, duration: Double, seriesId: String?) {
+    func saveProgress(_ ch: Channel, position: Double, duration: Double, seriesId: String?) {
         guard duration > 0, position >= 0 else { return }
-        if let sid = seriesId { lastEpisode[sid] = key }
+        let key = ch.key
+        if let sid = seriesId {
+            lastEpisode[sid] = key
+            episodeMarks[sid] = EpisodeMark(ch)
+        }
         if position / duration >= 0.95 || duration - position < 60 && duration > 600 {
             progress[key] = nil
         } else if position >= 10 {
@@ -442,6 +455,31 @@ final class AppStore: ObservableObject {
             return progress[ep]?.updated ?? 1
         }
         return series.filter { lastEpisode[$0.id] != nil }.sorted { stamp($0) > stamp($1) }
+    }
+
+    /// Yarım kalan film ve diziler, en son izlenen önce (kilitliler hariç)
+    var resumeItems: [ResumeItem] {
+        var out: [ResumeItem] = []
+        if !progress.isEmpty {
+            for (key, p) in progress {
+                if let i = movieIndex[key], !isLocked(movies[i]) { out.append(ResumeItem(target: .movie(movies[i]), progress: p)) }
+            }
+            for (sid, ep) in lastEpisode {
+                if let p = progress[ep], let i = seriesIndex[sid], !isLocked(series[i]) {
+                    out.append(ResumeItem(target: .series(series[i]), progress: p, mark: episodeMarks[sid]))
+                }
+            }
+        }
+        return out.sorted { $0.progress.updated > $1.progress.updated }
+    }
+
+    // Ana sayfadaki favoriler (kilitliler hariç, listedeki sırayla)
+    var homeFavoriteMovies: [VodItem] {
+        favorites.compactMap { $0.hasPrefix("m:") ? movieIndex[String($0.dropFirst(2))] : nil }.sorted().map { movies[$0] }.filter { !isLocked($0) }
+    }
+
+    var homeFavoriteSeries: [SeriesItem] {
+        favorites.compactMap { $0.hasPrefix("s:") ? seriesIndex[String($0.dropFirst(2))] : nil }.sorted().map { series[$0] }.filter { !isLocked($0) }
     }
 
     // MARK: - Kilit
@@ -500,6 +538,8 @@ final class AppStore: ObservableObject {
         map.reserveCapacity(lib.channels.count)
         for ch in lib.channels where map[ch.key] == nil { map[ch.key] = ch }
         byKey = map
+        movieIndex = Dictionary(lib.movies.enumerated().map { ($1.key, $0) }, uniquingKeysWith: { a, _ in a })
+        seriesIndex = Dictionary(lib.series.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { a, _ in a })
         groupCounts = AppStore.counts(lib.channels.map(\.group))
         movieGroupCounts = AppStore.counts(lib.movies.map(\.group))
         seriesGroupCounts = AppStore.counts(lib.series.map(\.group))
@@ -511,6 +551,13 @@ final class AppStore: ObservableObject {
                                                  year: lib.series.contains { LibraryOrder.yearOf($0.year) != nil })
         resort(.vod)
         resort(.ser)
+        feedRun += 1
+        let run = feedRun, mv = lib.movies, sr = lib.series
+        Task { [weak self] in
+            let f = await Task.detached(priority: .userInitiated) { HomeFeed.make(mv, sr) }.value
+            guard let self, self.feedRun == run else { return }
+            self.feed = f
+        }
     }
 
     private static func counts(_ all: [String]) -> [String: Int] {
@@ -545,13 +592,14 @@ final class AppStore: ObservableObject {
         lastEpisode = st.lastEpisode ?? [:]
         locks = Set(st.locks ?? [])
         layouts = st.categories ?? [:]
+        episodeMarks = st.episodeMarks ?? [:]
     }
 
     private func saveState() {
         guard let id = activeId else { return }
         let st = PlaylistState(favorites: Array(favorites), recents: recents, account: account,
                                progress: progress, lastEpisode: lastEpisode, locks: Array(locks),
-                               categories: layouts.isEmpty ? nil : layouts)
+                               categories: layouts.isEmpty ? nil : layouts, episodeMarks: episodeMarks.isEmpty ? nil : episodeMarks)
         Disk.save(st, to: "state-\(id).json")
     }
 }

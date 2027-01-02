@@ -68,7 +68,10 @@ struct LiveView: View {
                         prompt: loc("Kanal ara", "Search channels"))
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
-                    playlistMenu
+                    HStack(spacing: 12) {
+                        playlistMenu
+                        if store.loading { ProgressView() }
+                    }
                 }
                 ToolbarItem(placement: .navigationBarTrailing) {
                     Button {
@@ -86,18 +89,7 @@ struct LiveView: View {
                     }
                     .accessibilityLabel(loc("Rehber", "Guide"))
                 }
-                ToolbarItem(placement: .navigationBarTrailing) {
-                    if store.loading {
-                        ProgressView()
-                    } else {
-                        Button {
-                            store.reload()
-                        } label: {
-                            Image(systemName: "arrow.clockwise")
-                        }
-                        .accessibilityLabel(loc("Yenile", "Refresh"))
-                    }
-                }
+                ToolbarItem(placement: .navigationBarTrailing) { SettingsButton() }
             }
             .themedBars(theme)
         }
@@ -150,7 +142,8 @@ struct LiveView: View {
         }
         .pinSheet($pinRequest, lock: lock, theme: theme)
         .paywall($showPaywall, pro: pro, theme: theme)
-        .onAppear { resumeLastChannel() }
+        .onAppear { resumeLastChannel(); takeRequest() }
+        .onChange(of: settings.liveRequest) { _ in takeRequest() }
         .onReceive(NotificationRouter.shared.$openChannel) { target in
             // Hatırlatıcı bildirimine dokunuldu: o kanalı aç
             guard let t = target else { return }
@@ -237,6 +230,14 @@ struct LiveView: View {
         } else {
             store.setLock(key, true)
         }
+    }
+
+    /// Ana sayfadaki "Tümü"
+    private func takeRequest() {
+        guard let f = settings.liveRequest else { return }
+        query = ""
+        filter = f
+        DispatchQueue.main.async { settings.liveRequest = nil }
     }
 
     /// Uygulama açılınca son izlenen kanalı kaldığın yerden aç.
@@ -458,6 +459,10 @@ struct LiveView: View {
                     }
                 }
             }
+            Button { store.reload() } label: {
+                Label(loc("Listeyi yenile", "Refresh list"), systemImage: "arrow.clockwise")
+            }
+            .disabled(store.loading)
             Button {
                 if !pro.isPro && store.userListCount >= 1 { showPaywall = true } else { showAdd = true }
             } label: {
@@ -575,7 +580,7 @@ struct GroupChips: View {
                         .opacity(0.7)
                 }
             }
-            .foregroundStyle(selected ? Color.white : theme.text)
+            .foregroundStyle(selected ? theme.onAccent : theme.text)
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
             .background {
@@ -651,7 +656,7 @@ struct ChannelRow: View {
             Button(action: onFavorite) {
                 Image(systemName: isFavorite ? "star.fill" : "star")
                     .font(.title3)
-                    .foregroundStyle(isFavorite ? Color.yellow : theme.textDim.opacity(0.7))
+                    .foregroundStyle(isFavorite ? theme.star : theme.textDim.opacity(0.7))
                     .frame(width: 40, height: 40)
                     .contentShape(Rectangle())
             }

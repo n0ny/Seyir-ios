@@ -23,13 +23,20 @@ enum PosterSize: String, CaseIterable, Identifiable {
 }
 
 enum StartPage: String, CaseIterable, Identifiable {
-    case live, favorites
+    case home, live, favorites
     var id: String { rawValue }
     /// MainTabs'teki sekme numarası
-    var tab: Int { self == .favorites ? 4 : 0 }
+    var tab: Int {
+        switch self {
+        case .home: return 5
+        case .live: return 0
+        case .favorites: return 4
+        }
+    }
 
     var label: String {
         switch self {
+        case .home: return loc("Ana sayfa", "Home")
         case .live: return loc("Canlı", "Live")
         case .favorites: return loc("Favoriler", "Favorites")
         }
@@ -109,11 +116,17 @@ final class AppSettings: ObservableObject {
 
     /// Alt menüde seçili sekme (dil/tema değişince ekran yeniden kurulsa da korunur).
     @Published var tab: Int = 0
+    /// Ayarlar sayfası açık mı (sekmelerin üstünde açılır)
+    @Published var settingsOpen = false
+    /// Ana sayfadaki "Tümü"nden gelen istek: o sekme bu süzgeçle açılır
+    @Published var liveRequest: ChannelFilter?
+    @Published var movieRequest: LibraryFilter?
+    @Published var seriesRequest: LibraryFilter?
 
     init() {
         let lang = UserDefaults.standard.string(forKey: "language") ?? "system"
         language = lang
-        themeId = UserDefaults.standard.string(forKey: "theme") ?? AppTheme.all[0].id
+        themeId = AppSettings.savedTheme()
         resumeOnLaunch = AppSettings.flag("resume_on_launch", default: true)
         let d = UserDefaults.standard
         boostDefault = (d.object(forKey: "boost_default") as? Int) ?? 1
@@ -126,7 +139,7 @@ final class AppSettings: ObservableObject {
         epgShift = d.integer(forKey: "epg_shift")
         onlyWithEPG = d.bool(forKey: "only_with_epg")
         posterSize = PosterSize(rawValue: d.string(forKey: "poster_size") ?? "") ?? .large
-        startPage = StartPage(rawValue: d.string(forKey: "start_page") ?? "") ?? .live
+        startPage = StartPage(rawValue: d.string(forKey: "start_page") ?? "") ?? .home
         Lang.current = (lang == "system") ? Lang.device : lang
         // Son kanal açılacaksa Canlı'dan başlanır; oynatıcı kapanınca seçilen sayfaya geçilir
         if !resumeOnLaunch { tab = startPage.tab }
@@ -134,11 +147,20 @@ final class AppSettings: ObservableObject {
 
     var lang: String { language == "system" ? Lang.device : language }
 
+    /// Yeni kurulum Gün ışığı ile başlar; temaya hiç dokunmamış eski kullanıcıda Gece kalır
+    private static func savedTheme() -> String {
+        let d = UserDefaults.standard
+        if let t = d.string(forKey: "theme") { return t }
+        let t = d.string(forKey: "active_playlist") == nil ? AppTheme.defaultId : "gece"
+        d.set(t, forKey: "theme")
+        return t
+    }
+
     /// Yedekten geri yükledikten sonra ayarları yeniden oku
     func reloadFromDefaults() {
         let d = UserDefaults.standard
         language = d.string(forKey: "language") ?? "system"
-        themeId = d.string(forKey: "theme") ?? AppTheme.all[0].id
+        themeId = AppSettings.savedTheme()
         resumeOnLaunch = AppSettings.flag("resume_on_launch", default: true)
         boostDefault = (d.object(forKey: "boost_default") as? Int) ?? 1
         bufferMs = (d.object(forKey: "buffer_ms") as? Int) ?? 1500
@@ -150,7 +172,7 @@ final class AppSettings: ObservableObject {
         epgShift = d.integer(forKey: "epg_shift")
         onlyWithEPG = d.bool(forKey: "only_with_epg")
         posterSize = PosterSize(rawValue: d.string(forKey: "poster_size") ?? "") ?? .large
-        startPage = StartPage(rawValue: d.string(forKey: "start_page") ?? "") ?? .live
+        startPage = StartPage(rawValue: d.string(forKey: "start_page") ?? "") ?? .home
     }
 
     /// Kayıtlı açık/kapalı ayar (yoksa varsayılan). Açılış parametresi "YES/NO" metni de doğru okunur.

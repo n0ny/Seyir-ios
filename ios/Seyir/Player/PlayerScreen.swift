@@ -356,7 +356,7 @@ struct PlayerScreen: View {
                 } label: {
                     Text(loc("Buraya geri al", "Bring it back here"))
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(theme.onAccent)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 9)
                         .background(theme.accentGradient, in: Capsule())
@@ -771,7 +771,7 @@ struct PlayerScreen: View {
                         .font(.system(size: size * 0.3, weight: .bold))
                 }
             }
-            .foregroundStyle(active ? Color.black : Color.white)
+            .foregroundStyle(active ? theme.onAccent : Color.white)
             .frame(minWidth: size, minHeight: size)
             .padding(.horizontal, active ? 6 : 0)
             .background(
@@ -810,7 +810,7 @@ struct PlayerScreen: View {
                 } label: {
                     Text(loc("+15 dk", "+15 min"))
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(theme.onAccent)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 9)
                         .background(theme.accentGradient, in: Capsule())
@@ -1003,7 +1003,7 @@ struct PlayerScreen: View {
                         .font(.system(size: size * 0.34, weight: .heavy, design: .rounded))
                 }
             }
-            .foregroundStyle(model.boost == 0 ? Color.white : Color.black)
+            .foregroundStyle(model.boost == 0 ? Color.white : theme.onAccent)
             .frame(minWidth: size, minHeight: size)
             .padding(.horizontal, model.boost == 0 ? 0 : 6)
             .background(
@@ -1044,7 +1044,7 @@ struct PlayerScreen: View {
             } label: {
                 Label(loc("Tekrar dene", "Try again"), systemImage: "arrow.clockwise")
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(theme.onAccent)
                     .padding(.horizontal, 18)
                     .padding(.vertical, compact ? 7 : 10)
                     .background(theme.accentGradient, in: Capsule())
@@ -1079,7 +1079,7 @@ struct PlayerScreen: View {
                 } label: {
                     Text(loc("Kapat", "Close"))
                         .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(theme.onAccent)
                         .padding(.horizontal, 18)
                         .padding(.vertical, 10)
                         .background(theme.accentGradient, in: Capsule())
@@ -1141,7 +1141,7 @@ struct PlayerScreen: View {
 
     private func saveProgress() {
         guard !model.isLive, let ch = model.current, model.duration > 0 else { return }
-        store.saveProgress(key: ch.key, position: model.position, duration: model.duration, seriesId: model.seriesId)
+        store.saveProgress(ch, position: model.position, duration: model.duration, seriesId: model.seriesId)
     }
 }
 

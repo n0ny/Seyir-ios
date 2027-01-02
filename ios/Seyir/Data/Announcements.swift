@@ -354,9 +354,11 @@ struct AnnouncementOverlay: View {
             .padding(.bottom, 24)
         }
         .frame(maxWidth: 520)
-        .background(theme.surface, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .background(theme.surface)
+        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).stroke(theme.textDim.opacity(0.25), lineWidth: 1))
-        .shadow(color: .black.opacity(0.4), radius: 30, y: 12)
+        // Gölge yalnız kartın kendisine; içindeki yazı ve düğmelere değil
+        .background(RoundedRectangle(cornerRadius: 26, style: .continuous).fill(theme.surface).shadow(color: .black.opacity(0.4), radius: 30, y: 12))
     }
 
     private func card(_ a: Announcement) -> some View {
@@ -372,7 +374,7 @@ struct AnnouncementOverlay: View {
                         Text(a.isUpdate ? loc("YENİ SÜRÜM", "NEW VERSION") : loc("DUYURU", "NEWS"))
                             .font(.caption2.weight(.heavy))
                             .tracking(1)
-                            .foregroundStyle(.white)
+                            .foregroundStyle(theme.onAccent)
                             .padding(.horizontal, 8)
                             .padding(.vertical, 3)
                             .background(theme.accentGradient, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
@@ -424,8 +426,10 @@ struct AnnouncementOverlay: View {
             .padding(.bottom, 24)
         }
         .frame(maxWidth: 460)
-        .background(theme.surface, in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+        .background(theme.surface)
+        .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).stroke(theme.textDim.opacity(0.25), lineWidth: 1))
-        .shadow(color: .black.opacity(0.4), radius: 30, y: 12)
+        // Gölge yalnız kartın kendisine; içindeki yazı ve düğmelere değil
+        .background(RoundedRectangle(cornerRadius: 26, style: .continuous).fill(theme.surface).shadow(color: .black.opacity(0.4), radius: 30, y: 12))
     }
 }

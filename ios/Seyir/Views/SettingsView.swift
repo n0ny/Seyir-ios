@@ -22,6 +22,8 @@ struct SettingsView: View {
     @State private var showPrivacy = false
     @State private var pinRequest: PinRequest?
     @State private var newPinRequest: PinRequest?
+    @State private var atRoot = true
+    @State private var showWhatsNew = false
 
     var body: some View {
         NavigationStack {
@@ -40,6 +42,13 @@ struct SettingsView: View {
                     generalSection
                     deviceSection
                     Section {
+                        Button { showWhatsNew = true } label: {
+                            Label(loc("Bu sürümde neler yeni", "What's new in this version"), systemImage: "sparkles")
+                                .foregroundStyle(theme.text)
+                        }
+                        .listRowBackground(theme.surface)
+                    }
+                    Section {
                         AboutCard()
                             .listRowInsets(EdgeInsets())
                             .listRowBackground(Color.clear)
@@ -50,8 +59,25 @@ struct SettingsView: View {
             }
             .navigationTitle(loc("Ayarlar", "Settings"))
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .navigationBarLeading) {
+                    Button { settings.settingsOpen = false } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: "chevron.left").fontWeight(.semibold)
+                            Text(loc("Geri", "Back"))
+                        }
+                    }
+                }
+            }
             .themedBars(theme)
+            .onAppear { atRoot = true }
+            .onDisappear { atRoot = false }
         }
+        // Soldan kaydırınca kapansın (alt sayfalarda iOS'un kendi geri hareketi çalışır)
+        .simultaneousGesture(DragGesture(minimumDistance: 25).onEnded { v in
+            if atRoot && v.startLocation.x < 28 && v.translation.width > 70 && abs(v.translation.height) < 80 { settings.settingsOpen = false }
+        })
+        .overlay { if showWhatsNew { WhatsNewCard { showWhatsNew = false } } }
         .pinSheet($pinRequest, lock: lock, theme: theme)
         .paywall($showPaywall, pro: pro, theme: theme)
         .pinSheet($newPinRequest, lock: lock, theme: theme, forceNew: true)
@@ -360,7 +386,7 @@ struct SettingsView: View {
                         Spacer()
                         Text("PRO")
                             .font(.caption2.weight(.heavy))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(theme.onAccent)
                             .padding(.horizontal, 8)
                             .padding(.vertical, 3)
                             .background(theme.accentGradient, in: Capsule())
@@ -756,6 +782,7 @@ struct SettingsView: View {
             .tint(theme.accent)
             .listRowBackground(theme.surface)
 
+            // "Açılışta son kanalı aç" açıkken yayın kapanınca bu sayfaya geçilir
             Picker(selection: $settings.startPage) {
                 ForEach(StartPage.allCases) { Text($0.label).tag($0) }
             } label: {

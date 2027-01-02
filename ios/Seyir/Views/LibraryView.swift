@@ -4,6 +4,7 @@ enum LibraryFilter: Hashable {
     case all
     case favorites
     case continueWatching
+    case newest
     case locked
     case group(String)
 }
@@ -46,7 +47,7 @@ struct LibraryView: View {
             .toolbar {
                 ToolbarItem(placement: .navigationBarLeading) {
                     if (isMovies ? store.movies.count : store.series.count) > 1 {
-                        sortMenu.disabled(filter == .continueWatching)
+                        sortMenu.disabled(filter == .continueWatching || filter == .newest)
                     }
                 }
                 ToolbarItem(placement: .navigationBarTrailing) {
@@ -57,6 +58,7 @@ struct LibraryView: View {
                             .accessibilityLabel(loc("Yenile", "Refresh"))
                     }
                 }
+                ToolbarItem(placement: .navigationBarTrailing) { SettingsButton() }
             }
             .navigationDestination(for: VodItem.self) { m in
                 MovieDetailView(movie: m)
@@ -76,6 +78,8 @@ struct LibraryView: View {
             // Açık olan kategori gizlendiyse "Tümü"ne dön
             if case .group(let g) = filter, store.hiddenGroups(kind).contains(g) { filter = .all }
         }
+        .onAppear { takeRequest() }
+        .onChange(of: isMovies ? settings.movieRequest : settings.seriesRequest) { _ in takeRequest() }
         .onChange(of: store.activeId) { _ in
             filter = .all
             query = ""
@@ -83,6 +87,17 @@ struct LibraryView: View {
         }
         .onChange(of: lock.sessionUnlocked) { _ in closeLockedIfNeeded() }
         .onChange(of: lock.unlockedUntil) { _ in closeLockedIfNeeded() }
+    }
+
+    /// Ana sayfadaki "Tümü"
+    private func takeRequest() {
+        guard let f = isMovies ? settings.movieRequest : settings.seriesRequest else { return }
+        query = ""
+        path = NavigationPath()
+        filter = f
+        DispatchQueue.main.async {
+            if isMovies { settings.movieRequest = nil } else { settings.seriesRequest = nil }
+        }
     }
 
     // MARK: - Sıralama
@@ -113,6 +128,9 @@ struct LibraryView: View {
                      count: isMovies ? store.favoriteMovies.count : store.favoriteSeries.count)
                 chip(.continueWatching, loc("İzlemeye devam", "Continue watching"), icon: "play.circle",
                      count: isMovies ? store.continueMovies.count : store.continueSeries.count)
+                if !(isMovies ? store.feed.newMovies.isEmpty : store.feed.newSeries.isEmpty) {
+                    chip(.newest, loc("Yeni eklenenler", "Recently added"), icon: "sparkles", count: nil)
+                }
                 chip(.locked, loc("Kilitli", "Locked"), icon: "lock.fill", count: nil)
                 ForEach(visibleGroups, id: \.self) { g in
                     chip(.group(g), Channel.groupTitle(g), icon: store.isGroupLocked(kind, g) ? "lock.fill" : nil,
@@ -178,7 +196,7 @@ struct LibraryView: View {
                         .opacity(0.7)
                 }
             }
-            .foregroundStyle(selected ? Color.white : theme.text)
+            .foregroundStyle(selected ? theme.onAccent : theme.text)
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
             .background {
@@ -225,6 +243,9 @@ struct LibraryView: View {
         case .all: base = store.shownMovies
         case .favorites: base = store.favoriteMovies
         case .continueWatching: base = store.continueMovies
+        case .newest:
+            let hidden = store.hiddenGroups(.vod)
+            base = store.feed.newMovies.filter { !hidden.contains($0.group) }
         case .locked: base = store.moviesInOrder.filter { store.isLocked($0) }
         case .group(let g): base = store.moviesInOrder.filter { $0.group == g }
         }
@@ -244,6 +265,9 @@ struct LibraryView: View {
         case .all: base = store.shownSeries
         case .favorites: base = store.favoriteSeries
         case .continueWatching: base = store.continueSeries
+        case .newest:
+            let hidden = store.hiddenGroups(.ser)
+            base = store.feed.newSeries.filter { !hidden.contains($0.group) }
         case .locked: base = store.seriesInOrder.filter { store.isLocked($0) }
         case .group(let g): base = store.seriesInOrder.filter { $0.group == g }
         }
@@ -396,14 +420,7 @@ struct PosterCard: View {
                                 .font(.system(size: 28))
                                 .foregroundStyle(theme.textDim)
                         } else if let url {
-                            AsyncImage(url: url) { phase in
-                                switch phase {
-                                case .success(let img):
-                                    img.resizable().scaledToFill()
-                                default:
-                                    placeholder
-                                }
-                            }
+                            RemoteImage(url: url, pixels: 700) { $0.resizable().scaledToFill() } placeholder: { placeholder }
                         } else {
                             placeholder
                         }

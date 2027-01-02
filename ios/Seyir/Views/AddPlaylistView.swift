@@ -2,22 +2,9 @@ import SwiftUI
 
 @MainActor
 struct AddPlaylistView: View {
-    @EnvironmentObject private var store: AppStore
     @Environment(\.theme) private var theme
     @Environment(\.dismiss) private var dismiss
-
-    enum Source { case xtream, link, file }
-
-    @State private var kind: Source = .xtream
-    @State private var file: FilePick.PickedList?
-    @State private var name = ""
-    @State private var server = ""
-    @State private var username = ""
-    @State private var password = ""
-    @State private var m3uURL = ""
-    @State private var showPassword = false
     @State private var busy = false
-    @State private var error: String?
 
     var body: some View {
         NavigationStack {
@@ -25,59 +12,14 @@ struct AddPlaylistView: View {
                 theme.background.ignoresSafeArea()
                 ScrollView {
                     VStack(alignment: .leading, spacing: 18) {
-                        Picker("", selection: $kind) {
-                            Text("Xtream Codes").tag(Source.xtream)
-                            Text(loc("M3U bağlantısı", "M3U link")).tag(Source.link)
-                            Text(loc("Dosya", "File")).tag(Source.file)
-                        }
-                        .pickerStyle(.segmented)
-
-                        field(loc("Liste adı (isteğe bağlı)", "List name (optional)"), text: $name, icon: "tag")
-
-                        if kind == .xtream {
-                            field(loc("Sunucu adresi", "Server address"), text: $server, icon: "server.rack",
-                                  placeholder: "http://alanadi.com:8080", keyboard: .URL)
-                            field(loc("Kullanıcı adı", "Username"), text: $username, icon: "person")
-                            passwordField
-                        } else if kind == .file {
-                            filePicker
-                        } else {
-                            field(loc("Liste bağlantısı", "List link"), text: $m3uURL, icon: "link",
-                                  placeholder: "http://…/get.php?…&type=m3u_plus", keyboard: .URL)
-                        }
-
-                        if let error {
-                            Label(error, systemImage: "exclamationmark.triangle.fill")
-                                .font(.footnote)
-                                .foregroundStyle(Color.red.opacity(0.9))
-                        }
-
-                        Button {
-                            Task { await connect() }
-                        } label: {
-                            HStack(spacing: 8) {
-                                if busy { ProgressView().tint(.white) }
-                                if kind == .file {
-                                    Text(busy ? loc("Ekleniyor…", "Adding…") : loc("Listeyi ekle", "Add list"))
-                                } else {
-                                    Text(busy ? loc("Bağlanıyor…", "Connecting…") : loc("Bağlan", "Connect"))
-                                }
-                            }
-                        }
-                        .buttonStyle(PrimaryButtonStyle())
-                        .disabled(busy || !canConnect)
-                        .opacity(canConnect ? 1 : 0.5)
-
-                        Label(loc("Liste adresi, kullanıcı adı ve şifre yalnızca bu cihazda saklanır; hiçbir yere gönderilmez.",
-                                  "The list address, username and password are stored only on this device and are never sent anywhere."),
-                              systemImage: "lock.shield")
-                            .font(.caption)
-                            .foregroundStyle(theme.textDim)
+                        AddPlaylistForm(busy: $busy) { dismiss() }
+                        ListPrivacyNote()
                     }
                     .padding(20)
                     .frame(maxWidth: 560)
                     .frame(maxWidth: .infinity)
                 }
+                .scrollDismissesKeyboard(.interactively)
             }
             .navigationTitle(loc("Liste ekle", "Add list"))
             .navigationBarTitleDisplayMode(.inline)
@@ -89,6 +31,93 @@ struct AddPlaylistView: View {
             .themedBars(theme)
         }
         .interactiveDismissDisabled(busy)
+    }
+}
+
+struct ListPrivacyNote: View {
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: "lock.fill").font(.subheadline).foregroundStyle(theme.accent)
+            Text(loc("Liste adresin, kullanıcı adın ve şifren yalnızca bu cihazda saklanır. Seyir IPTV bunları hiçbir sunucuya göndermez.",
+                     "Your list address, username and password are stored only on this device. Seyir IPTV never sends them to any server."))
+                .font(.footnote)
+                .foregroundStyle(theme.textDim)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+/// Liste bilgileri: giriş ekranındaki kartta ve "Liste ekle" sayfasında aynı form
+@MainActor
+struct AddPlaylistForm: View {
+    @EnvironmentObject private var store: AppStore
+    @Environment(\.theme) private var theme
+    @Binding var busy: Bool
+    /// Kartın içinde alanların zemini sayfa rengidir
+    var inCard = false
+    let onDone: () -> Void
+
+    enum Source { case xtream, link, file }
+
+    @State private var kind: Source = .xtream
+    @State private var file: FilePick.PickedList?
+    @State private var name = ""
+    @State private var server = ""
+    @State private var username = ""
+    @State private var password = ""
+    @State private var m3uURL = ""
+    @State private var showPassword = false
+    @State private var error: String?
+
+    private var fieldColor: Color { inCard ? theme.bgTop : theme.surface }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            Picker("", selection: $kind) {
+                Text("Xtream Codes").tag(Source.xtream)
+                Text(loc("M3U bağlantısı", "M3U link")).tag(Source.link)
+                Text(loc("Dosya", "File")).tag(Source.file)
+            }
+            .pickerStyle(.segmented)
+
+            field(loc("Liste adı (isteğe bağlı)", "List name (optional)"), text: $name, icon: "tag")
+
+            if kind == .xtream {
+                field(loc("Sunucu adresi", "Server address"), text: $server, icon: "server.rack",
+                      placeholder: "http://alanadi.com:8080", keyboard: .URL)
+                field(loc("Kullanıcı adı", "Username"), text: $username, icon: "person")
+                passwordField
+            } else if kind == .file {
+                filePicker
+            } else {
+                field(loc("Liste bağlantısı", "List link"), text: $m3uURL, icon: "link",
+                      placeholder: "http://…/get.php?…&type=m3u_plus", keyboard: .URL)
+            }
+
+            if let error {
+                Label(error, systemImage: "exclamationmark.triangle.fill")
+                    .font(.footnote)
+                    .foregroundStyle(Color.red.opacity(0.9))
+            }
+
+            Button {
+                Task { await connect() }
+            } label: {
+                HStack(spacing: 8) {
+                    if busy { ProgressView().tint(theme.onAccent) }
+                    if kind == .file {
+                        Text(busy ? loc("Ekleniyor…", "Adding…") : loc("Listeyi ekle", "Add list"))
+                    } else {
+                        Text(busy ? loc("Bağlanıyor…", "Connecting…") : loc("Bağlan", "Connect"))
+                    }
+                }
+            }
+            .buttonStyle(PrimaryButtonStyle())
+            .disabled(busy || !canConnect)
+            .opacity(canConnect ? 1 : 0.5)
+        }
     }
 
     private var canConnect: Bool {
@@ -132,7 +161,7 @@ struct AddPlaylistView: View {
                     }
                 }
                 .padding(14)
-                .background(theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .background(fieldColor, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             }
             .buttonStyle(.plain)
             Text(loc("Telefonundaki ya da iCloud'daki .m3u, .m3u8 veya .txt dosyasını seç. Dosyanın bir kopyası uygulamada saklanır.",
@@ -170,7 +199,7 @@ struct AddPlaylistView: View {
                 .accessibilityLabel(loc("Şifreyi göster", "Show password"))
             }
             .padding(14)
-            .background(theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .background(fieldColor, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
     }
 
@@ -191,7 +220,7 @@ struct AddPlaylistView: View {
                     .foregroundStyle(theme.text)
             }
             .padding(14)
-            .background(theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .background(fieldColor, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
     }
 
@@ -206,7 +235,7 @@ struct AddPlaylistView: View {
             let lib = try await Task.detached(priority: .userInitiated) { try AppStore.readList(data) }.value
             try Disk.saveData(data, to: p.fileCopyName)
             store.add(p, library: lib, account: nil)
-            dismiss()
+            onDone()
         } catch {
             self.error = error.localizedDescription
         }
@@ -248,7 +277,7 @@ struct AddPlaylistView: View {
         do {
             let r = try await AppStore.fetch(p)
             store.add(p, library: r.library, account: r.account)
-            dismiss()
+            onDone()
         } catch {
             self.error = error.localizedDescription
         }

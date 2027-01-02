@@ -149,7 +149,7 @@ struct PaywallView: View {
                     Text(p.displayPrice).font(.title3.weight(.heavy))
                 }
             }
-            .foregroundStyle(highlighted ? Color.white : theme.text)
+            .foregroundStyle(highlighted ? theme.onAccent : theme.text)
             .padding(16)
             .background {
                 if highlighted {

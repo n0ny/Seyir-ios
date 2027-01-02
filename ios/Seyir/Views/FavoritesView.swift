@@ -89,6 +89,7 @@ struct FavoritesView: View {
             }
             .navigationTitle(loc("Favoriler", "Favorites"))
             .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .navigationBarTrailing) { SettingsButton() } }
             .navigationDestination(for: VodItem.self) { m in MovieDetailView(movie: m) }
             .navigationDestination(for: SeriesItem.self) { s in SeriesDetailView(series: s) }
             .themedBars(theme)
@@ -137,7 +138,7 @@ struct FavoritesView: View {
                 Spacer()
                 Image(systemName: "star.fill")
                     .font(.caption)
-                    .foregroundStyle(Color.yellow)
+                    .foregroundStyle(theme.star)
             }
             Text(ch.name)
                 .font(.subheadline.weight(.semibold))
