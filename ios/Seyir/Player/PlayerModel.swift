@@ -793,10 +793,19 @@ final class PlayerModel: ObservableObject {
         logState()
 #endif
         if player.isPlaying {
-            everPlayed = true
-            playedSinceOpen = true
             idleTicks = 0
             if checkStall() { return }
+            if !playedSinceOpen {
+                // VLC daha bağlanırken de "oynuyor" der; görüntü ya da ses ilerlemeye başlayınca gerçekten oynuyordur
+                guard moves >= 2 else {
+                    if !buffering { buffering = true }
+                    let passed = Date().timeIntervalSince(startedAt)
+                    if passed > 40 || (passed > (everPlayed ? 15 : 25) && quietTicks >= 10) { timedOut() }
+                    return
+                }
+                everPlayed = true
+                playedSinceOpen = true
+            }
             if !frozen {
                 healthyTicks += 1
                 // Dört saniye sorunsuz oynadıysa yeniden bağlanma tamamdır
@@ -875,13 +884,15 @@ final class PlayerModel: ObservableObject {
             idleTicks += 1
             let late = Date().timeIntervalSince(startedAt) > (everPlayed ? 15 : 25)
             // Oynarken takılıp 30 saniye dönmeyen yayın da yeniden açılır
-            if !playedSinceOpen ? late : (!paused && idleTicks > 60) {
-                player.stop()
-                if recover() { return }
-                fail(loc("Yayın zaman aşımına uğradı. Bağlantını ya da kanalı kontrol et.",
-                         "The stream timed out. Check your connection or the channel."), check: true)
-            }
+            if !playedSinceOpen ? late : (!paused && idleTicks > 60) { timedOut() }
         }
+    }
+
+    private func timedOut() {
+        player.stop()
+        if recover() { return }
+        fail(loc("Yayın zaman aşımına uğradı. Bağlantını ya da kanalı kontrol et.",
+                 "The stream timed out. Check your connection or the channel."), check: true)
     }
 
     // MARK: - Kendiliğinden yeniden bağlanma
@@ -952,21 +963,26 @@ final class PlayerModel: ObservableObject {
 
     /// VLC donan yayında da "oynuyor" der. Görüntü de ses de ilerlemiyor ve veri gelmiyorsa yayın donmuştur.
     private func checkStall() -> Bool {
-        guard let c = counters() else { return false }
+#if !VLC4
+        moves = 99
+        return false
+#else
+        let c = counters()
         if c.read != lastRead { lastRead = c.read; quietTicks = 0 } else { quietTicks += 1 }
         // Sayaçlar filmde 15 saniyeye kadar geç güncellenebiliyor, süre ise her karede ilerler: ikisi de durmuşsa donmuştur
         let t = player.time.intValue
         if c.work != lastWork || t != lastTime {
+            // İleri sarmada süre bir anda atlar; o ilerleme sayılmaz
+            if c.work != lastWork || (1..<3000).contains(t - lastTime) { moves += 1 }
             lastWork = c.work
             lastTime = t
-            moves += 1
             stallTicks = 0
             frozen = false
             return false
         }
         stallTicks += 1
-        // Hiç ilerlemeden takılan yayın (açıldı ama görüntü gelmedi) için daha uzun beklenir
-        if moves < 4 { return stallTicks >= 60 && quietTicks >= 40 && recover() }
+        // Daha hiç oynamadıysa süre sınırına tick bakar
+        guard playedSinceOpen else { return false }
         if stallTicks == 4 {
             frozen = true
             healthyTicks = 0
@@ -976,26 +992,27 @@ final class PlayerModel: ObservableObject {
         let limit = isLive ? 16 : 24
         guard (stallTicks >= limit && quietTicks >= 12) || (stallTicks >= 80 && !inBackground) else { return false }
         return recover()
-    }
-
-    /// Yayının ilerlediğini gösteren sayaçlar: ağdan okunan veri; çözülen ve gösterilen görüntü + ses
-    private func counters() -> (read: Int64, work: Int64)? {
-#if VLC4
-        guard let s = player.media?.statistics else { return nil }
-        return (Int64(s.readBytes), Int64(s.displayedPictures) + Int64(s.decodedVideo) + Int64(s.decodedAudio) + Int64(s.playedAudioBuffers))
-#else
-        return nil
 #endif
     }
+
+#if VLC4
+    /// Yayının ilerlediğini gösteren sayaçlar: ağdan okunan veri; çözülen ve gösterilen görüntü + ses
+    private func counters() -> (read: Int64, work: Int64) {
+        guard let s = player.media?.statistics else { return (0, 0) }
+        return (Int64(s.readBytes), Int64(s.displayedPictures) + Int64(s.decodedVideo) + Int64(s.decodedAudio) + Int64(s.playedAudioBuffers))
+    }
+#endif
 
 #if DEBUG
     /// Deneme: -uiPlayerLog YES
     private func logState() {
         guard ticks % 2 == 0, UserDefaults.standard.bool(forKey: "uiPlayerLog") else { return }
+#if VLC4
         let c = counters()
         NSLog("OYNATICI durum=%d oynuyor=%d zaman=%d okunan=%lld is=%lld konum=%.0f sure=%.0f deneme=%d takili=%d sessiz=%d",
-              player.state.rawValue, player.isPlaying ? 1 : 0, player.time.intValue, c?.read ?? -1, c?.work ?? -1,
+              player.state.rawValue, player.isPlaying ? 1 : 0, player.time.intValue, c.read, c.work,
               position, duration, reconnects, stallTicks, quietTicks)
+#endif
     }
 #endif
 

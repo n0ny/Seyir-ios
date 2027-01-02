@@ -437,6 +437,13 @@ final class DenemeTests: XCTestCase {
         XCUIDevice.shared.press(.home); wait(10); app.activate(); wait(6)
         shot("83-arka-plandan-donus")
         closePlayer(); wait(1)
+        kanal("Parçalı Kanal"); wait(40)
+        shot("83-parcali")
+        ok(!app.staticTexts["Yeniden bağlanılıyor…"].exists && !app.buttons["Tekrar dene"].exists, "parçalı yayın (HLS)")
+        closePlayer(); wait(1)
+        kanal("Ağır Kanal"); wait(5); shot("83-agir-bekliyor"); wait(14); shot("83-agir")
+        ok(!app.staticTexts["Yeniden bağlanılıyor…"].exists && !app.buttons["Tekrar dene"].exists, "geç açılan yayın")
+        closePlayer(); wait(1)
         for (i, n) in ["Yasak Kanal", "Kapalı Kanal", "Boş Kanal", "Arızalı Kanal", "Sağır Kanal"].enumerated() {
             kanal(n); wait(n == "Sağır Kanal" ? 38 : 9)
             shot("84-neden-\(i)")
