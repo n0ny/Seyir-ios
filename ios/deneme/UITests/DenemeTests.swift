@@ -568,5 +568,10 @@ final class DenemeTests: XCTestCase {
             if app.buttons["Kapat"].exists && app.buttons["Kapat"].isHittable { app.buttons["Kapat"].tap(); wait(1.5); return }
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap(); wait(0.7)
         }
+        // Yavaş makinede düğmeler sorgu bitmeden gizlenebiliyor: yerine doğrudan dokun
+        for _ in 0..<5 where !app.tabBars.firstMatch.exists {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.095, dy: 0.096)).tap(); wait(0.8)
+        }
+        print("ADIM oynatıcı yedek yolla kapatıldı \(app.tabBars.firstMatch.exists)")
     }
 }

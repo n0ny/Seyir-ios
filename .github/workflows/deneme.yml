@@ -47,7 +47,7 @@ jobs:
           export TEST_RUNNER_SHOTS="$PWD/shots" TEST_RUNNER_DENEME="$PWD/deneme"
           xcrun simctl bootstatus "$CIHAZ" -b | tail -1
           set -o pipefail
-          xcodebuild test-without-building -only-testing:SeyirUITests/DenemeTests/test7Yayin -only-testing:SeyirUITests/DenemeTests/test8KesikFilm -only-testing:SeyirUITests/DenemeTests/test6AnaSayfa -only-testing:SeyirUITests/DenemeTests/testACevrimdisi -workspace Seyir.xcworkspace -scheme Deneme -configuration Debug \
+          xcodebuild test-without-building -only-testing:SeyirUITests/DenemeTests/test0Giris -only-testing:SeyirUITests/DenemeTests/test1Kategoriler -only-testing:SeyirUITests/DenemeTests/test4Altyazi -only-testing:SeyirUITests/DenemeTests/test6AnaSayfa -only-testing:SeyirUITests/DenemeTests/test9Zengin -workspace Seyir.xcworkspace -scheme Deneme -configuration Debug \
             -destination "id=$CIHAZ" -derivedDataPath build 2>&1 | tee test.log | grep -E "error|Test Case|ADIM|\*\* " | head -260
       - name: Topla
         if: always()
