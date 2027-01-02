@@ -419,13 +419,14 @@ final class DenemeTests: XCTestCase {
             kanal(n); wait(8)
             shot("80-\(n)-once")
             var gordu = false
-            for i in 0..<30 {
+            for i in 0..<60 {
                 if app.staticTexts["Yeniden bağlanılıyor…"].exists {
                     if !gordu { shot("81-\(n)-not"); print("ADIM \(n) not göründü \(i)") }
                     gordu = true
                 } else if gordu { break }
-                wait(0.8)
+                wait(0.3)
             }
+            if n == "Donan Kanal" { ok(gordu, "donan kanal: yeniden bağlanma yazısı") }
             wait(7)
             shot("82-\(n)-sonra")
             ok(!app.buttons["Tekrar dene"].exists && !app.staticTexts["Yeniden bağlanılıyor…"].exists, "\(n) kendiliğinden döndü")
@@ -502,6 +503,23 @@ final class DenemeTests: XCTestCase {
             ok(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Devam et'")).firstMatch.exists, "\(n) yeri kayıtlı")
             geri()
         }
+    }
+
+    /// Veri gelmeyi kesen ama bağlantısı kapanmayan film
+    func testBDonanFilm() {
+        start(["-uiPlayerLog", "YES"])
+        film("Gece Treni"); oynat()
+        var gordu = false
+        for _ in 0..<110 {
+            if app.staticTexts["Yeniden bağlanılıyor…"].exists { if !gordu { shot("94-donan-film-not") }; gordu = true } else if gordu { break }
+            wait(0.4)
+        }
+        ok(gordu, "donan film: yeniden bağlanma yazısı")
+        wait(8); app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap(); wait(0.5)
+        shot("95-donan-film-sonra")
+        ok(!app.buttons["Tekrar dene"].exists, "donan film sürdü")
+        wait(40); ok(!app.staticTexts["Yeniden bağlanılıyor…"].exists, "donan film sonrası rahat"); shot("96-donan-film-uzun")
+        closePlayer()
     }
 
     /// Zengin film sayfası, "bu bilgi yanlış", dizi sayfası, ana sayfadaki geniş görsel, ayar, alt menü rengi

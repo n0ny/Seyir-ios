@@ -1,5 +1,5 @@
 # Sahte Xtream sunucusu (uydurma adlar, kendi çizdiğimiz afişler)
-import json,os,http.server,threading,time,urllib.parse as U
+import select,socket,json,os,http.server,threading,time,urllib.parse as U
 D=os.path.dirname(os.path.abspath(__file__)); B='http://127.0.0.1:8001'
 T=['Kuzey Rüzgârı','Son Fener','Gece Treni','Yedi Tepe','Mavi Hat','Sessiz Liman','Kum Saati','Uzak Yıldız','Dağ Evi','Liman Sokağı','Dördüncü Kat','Rota']
 BAYRAK=set(); SAY={}; GUNLUK=open('/tmp/sunucu.log','a',buffering=1)
@@ -88,6 +88,20 @@ class H(http.server.BaseHTTPRequestHandler):
         elif u.path.endswith(('.mp4','.mkv')):
             yaz('DOSYA',u.path,s.headers.get('Range'),s.headers.get('User-Agent'))
             ad=os.path.basename(u.path)
+            if ad=='3.mkv' and not KESIK.get(ad):
+                # Donan film: 20 saniyelik veriden sonra bağlantı açık kalır ama veri gelmez
+                v=open(D+'/film-alt.mkv','rb').read(); r=s.headers.get('Range'); a0=int(r.split('=')[1].split('-')[0]) if r else 0; sinir=len(v)*20//180
+                if a0<sinir:
+                    s.send_response(206 if r else 200); s.send_header('Content-Type','video/x-matroska'); s.send_header('Accept-Ranges','bytes'); s.send_header('Content-Length',str(len(v)-a0))
+                    if r: s.send_header('Content-Range',f'bytes {a0}-{len(v)-1}/{len(v)}')
+                    s.end_headers(); s.close_connection=True; t0=time.time()
+                    try:
+                        s.wfile.write(v[a0:sinir]); s.wfile.flush()
+                        while time.time()-t0<120:
+                            if select.select([s.connection],[],[],.5)[0] and not s.connection.recv(1,socket.MSG_PEEK): break
+                            if time.time()-t0>25: KESIK[ad]=1
+                    except Exception as e: yaz(ad,'hata',e)
+                    yaz(ad,'donuk bağlantı bitti',int(time.time()-t0),'sn'); return
             if ad in ('6.mp4','8.mp4'):
                 # Yarıda kesilen film: 20 saniyelik veriden sonra bağlantı kopar. 6: on saniye sonra düzelir, 8: bir daha açılmaz
                 v=open(D+'/film.mp4','rb').read(); r=s.headers.get('Range'); a0=int(r.split('=')[1].split('-')[0]) if r else 0; sinir=32446+(len(v)-32446)*20//600; k=KESIK.get(ad)

@@ -141,6 +141,8 @@ final class PlayerModel: ObservableObject {
     /// Açılıştan beri kaç kez ilerleme görüldü
     private var moves = 0
     private var frozen = false
+    /// Filmde ilerlemenin en son görüldüğü yer (VLC'nin süresi donmuş yayında da ilerliyor)
+    private var workPosition = 0.0
     /// Filmin en son kesildiği yer (aynı yerde ikinci kez biterse dosya gerçekten orada bitiyordur)
     private var cutAt = -100.0
     private var resumeAt = 0.0
@@ -424,6 +426,8 @@ final class PlayerModel: ObservableObject {
     func seek(to seconds: Double) {
         guard !isLive, duration > 0 else { return }
         startTarget = nil
+        workPosition = seconds
+        stallTicks = 0
         let f = min(max(seconds / duration, 0), 0.999)
 #if VLC4
         player.position = f
@@ -470,9 +474,6 @@ final class PlayerModel: ObservableObject {
         let p = custom ?? VLCMediaPlayer()
 #if VLC4
         if let s = look?.size.scale, s != 1 { p.currentSubTitleFontScale = s }
-        // Süre yalnız gerçekten görüntü ya da ses çıktıkça ilerlesin (yoksa yayın donunca da tahminle ilerliyor;
-        // donma anlaşılmaz, filmde yanlış yer kaydedilirdi)
-        p.timeChangeUpdateInterval = 3600
 #endif
         return p
     }
@@ -695,6 +696,7 @@ final class PlayerModel: ObservableObject {
         currentSubtitle = -1
         boostApplied = false
         position = pendingStart
+        workPosition = pendingStart
         duration = 0
 
         pendingTracks = nil
@@ -818,7 +820,7 @@ final class PlayerModel: ObservableObject {
                 applyBoost()
                 boostApplied = true
             }
-            if !isLive { updateTime() }
+            if !isLive && !frozen { updateTime() }
             // Ses/altyazı izleri yayın başladıktan sonra gelir; ara ara tazele (arka planda görüntü izi kapalıyken dokunma)
             if !inBackground && (audioTracks.isEmpty || pendingTracks != nil || ticks % 8 == 0) { refreshTracks() }
             if pendingTracks != nil { restoreTracks() }
@@ -969,28 +971,33 @@ final class PlayerModel: ObservableObject {
 #else
         let c = counters()
         if c.read != lastRead { lastRead = c.read; quietTicks = 0 } else { quietTicks += 1 }
-        // Sayaçlar filmde 15 saniyeye kadar geç güncellenebiliyor, süre ise her karede ilerler: ikisi de durmuşsa donmuştur
+        let worked = c.work != lastWork
+        // Süre yalnız oynamanın başladığını anlamaya yarar (ileri sarmada bir anda atlar, o sayılmaz);
+        // donmuş yayında da ilerlediği için donma sayaçlardan anlaşılır
         let t = player.time.intValue
-        if c.work != lastWork || t != lastTime {
-            // İleri sarmada süre bir anda atlar; o ilerleme sayılmaz
-            if c.work != lastWork || (1..<3000).contains(t - lastTime) { moves += 1 }
+        if worked || (1..<3000).contains(t - lastTime) { moves += 1 }
+        lastTime = t
+        if worked {
             lastWork = c.work
-            lastTime = t
+            workPosition = startTarget ?? position
             stallTicks = 0
             frozen = false
             return false
         }
+        // Daha hiç oynamadıysa süre sınırına tick bakar; sayaç hiç gelmiyorsa donma anlaşılamaz
+        guard playedSinceOpen, lastWork > 0 else { return false }
         stallTicks += 1
-        // Daha hiç oynamadıysa süre sınırına tick bakar
-        guard playedSinceOpen else { return false }
-        if stallTicks == 4 {
+        // Filmde VLC sayaçları 15 saniyeye kadar geç güncelleyebiliyor; düzgün oynayan filme dokunmamak için daha uzun beklenir
+        if !frozen && stallTicks >= (isLive ? 4 : 40) {
             frozen = true
             healthyTicks = 0
             buffering = true
+            if !isLive { position = workPosition }
         }
         // Veri hâlâ geliyorsa bağlantı yavaştır, arabelleğin dolmasını bekle
-        let limit = isLive ? 16 : 24
+        let limit = isLive ? 16 : 56
         guard (stallTicks >= limit && quietTicks >= 12) || (stallTicks >= 80 && !inBackground) else { return false }
+        if !isLive { position = workPosition }
         return recover()
 #endif
     }
