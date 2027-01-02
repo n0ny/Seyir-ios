@@ -24,6 +24,10 @@ final class AppStore: ObservableObject {
     @Published private(set) var lastEpisode: [String: String] = [:]
     @Published private(set) var locks: Set<String> = []
     private(set) var episodeMarks: [String: EpisodeMark] = [:]
+    /// Film/dizi sayfasında ya da ana sayfada bulunan geniş görseller
+    @Published private(set) var backdrops: [String: String] = [:]
+    /// Bu oturumda geniş görseli aranıp bulunamayanlar
+    private var noBackdrop: Set<String> = []
     /// Ana sayfadaki "yeni eklenenler"
     @Published private(set) var feed = HomeFeed()
     private var feedRun = 0
@@ -116,6 +120,30 @@ final class AppStore: ObservableObject {
         }
     }
 
+    /// Yeni eklenen liste. Adres açılmazsa bir kez öteki hâliyle (http ↔ https) denenir; hangisi açıldıysa liste onunla kaydedilir.
+    nonisolated static func fetchNew(_ p: Playlist) async throws -> (playlist: Playlist, library: LibraryData, account: AccountInfo?) {
+        do {
+            let r = try await fetch(p)
+            return (p, r.library, r.account)
+        } catch let first {
+            guard !p.isFile, p.server != demoURL, Errors.maybeWrongScheme(first) else { throw first }
+            var other = p
+            if p.server.lowercased().hasPrefix("https://") {
+                other.server = "http://" + p.server.dropFirst(8)
+            } else if p.server.lowercased().hasPrefix("http://") {
+                other.server = "https://" + p.server.dropFirst(7)
+            } else {
+                throw first
+            }
+            do {
+                let r = try await fetch(other)
+                return (other, r.library, r.account)
+            } catch let second {
+                throw Errors.moreHelpful(first, second)
+            }
+        }
+    }
+
     /// Dosyadaki listeyi okur; kanal yoksa hata verir
     nonisolated static func readList(_ data: Data) throws -> LibraryData {
         let text = M3UParser.text(from: data)
@@ -180,6 +208,7 @@ final class AppStore: ObservableObject {
             locks = []
             layouts = [:]
             episodeMarks = [:]
+            backdrops = [:]
             justHidden = nil
             if let first = playlists.first {
                 select(first)
@@ -215,7 +244,7 @@ final class AppStore: ObservableObject {
             } catch {
                 guard !Task.isCancelled, let self, self.activeId == p.id else { return }
                 self.loading = false
-                self.loadError = error.localizedDescription
+                self.loadError = Errors.describe(error)
             }
         }
     }
@@ -462,15 +491,55 @@ final class AppStore: ObservableObject {
         var out: [ResumeItem] = []
         if !progress.isEmpty {
             for (key, p) in progress {
-                if let i = movieIndex[key], !isLocked(movies[i]) { out.append(ResumeItem(target: .movie(movies[i]), progress: p)) }
+                if let i = movieIndex[key], !isLocked(movies[i]) { out.append(ResumeItem(target: .movie(movies[i]), progress: p, backdrop: backdrops["m:" + key])) }
             }
             for (sid, ep) in lastEpisode {
                 if let p = progress[ep], let i = seriesIndex[sid], !isLocked(series[i]) {
-                    out.append(ResumeItem(target: .series(series[i]), progress: p, mark: episodeMarks[sid]))
+                    out.append(ResumeItem(target: .series(series[i]), progress: p, mark: episodeMarks[sid], backdrop: backdrops["s:" + sid]))
                 }
             }
         }
         return out.sorted { $0.progress.updated > $1.progress.updated }
+    }
+
+    // MARK: - Geniş görseller
+
+    func setBackdrop(_ id: String, _ address: String?) {
+        guard let address, !address.isEmpty else { noBackdrop.insert(id); return }
+        guard backdrops[id] != address else { return }
+        if backdrops.count >= 300 { backdrops = backdrops.filter { resumeIds.contains($0.key) } }
+        backdrops[id] = address
+        saveState()
+    }
+
+    private var resumeIds: Set<String> { Set(progress.keys.map { "m:" + $0 } + lastEpisode.keys.map { "s:" + $0 }) }
+
+    /// "Bu bilgi yanlış" denince TMDB'nin görseli de kalkar
+    func removeBackdrop(_ id: String) {
+        guard backdrops.removeValue(forKey: id) != nil else { return }
+        saveState()
+    }
+
+    /// Ana sayfadaki büyük kartın görseli: daha önce sayfası açılmamışsa bir kez aranır
+    func findBackdrop(_ target: ResumeItem.Target) async {
+        let id = target.id
+        guard backdrops[id] == nil, !noBackdrop.contains(id), let p = active else { return }
+        var details: MediaDetails?
+        var info: TmdbInfo?
+        switch target {
+        case .movie(let m):
+            if p.kind == .xtream, let sid = m.streamId { details = try? await XtreamAPI(p).movieInfo(sid) }
+            if Tmdb.allowed(id) {
+                info = await Tmdb.lookup(tv: false, id: details?.tmdbId, name: m.name, year: m.year ?? details?.year, durationSecs: details?.durationSecs)
+            }
+        case .series(let s):
+            if p.kind == .xtream, let sid = s.seriesId { details = try? await XtreamAPI(p).seriesInfo(sid).details }
+            if Tmdb.allowed(id) {
+                info = await Tmdb.lookup(tv: true, id: details?.tmdbId, name: s.name, year: s.year ?? details?.year, durationSecs: nil)
+            }
+        }
+        guard !Task.isCancelled, activeId == p.id else { return }
+        setBackdrop(id, info?.arka ?? details?.backdrop)
     }
 
     // Ana sayfadaki favoriler (kilitliler hariç, listedeki sırayla)
@@ -593,13 +662,16 @@ final class AppStore: ObservableObject {
         locks = Set(st.locks ?? [])
         layouts = st.categories ?? [:]
         episodeMarks = st.episodeMarks ?? [:]
+        backdrops = st.backdrops ?? [:]
+        noBackdrop = []
     }
 
     private func saveState() {
         guard let id = activeId else { return }
         let st = PlaylistState(favorites: Array(favorites), recents: recents, account: account,
                                progress: progress, lastEpisode: lastEpisode, locks: Array(locks),
-                               categories: layouts.isEmpty ? nil : layouts, episodeMarks: episodeMarks.isEmpty ? nil : episodeMarks)
+                               categories: layouts.isEmpty ? nil : layouts, episodeMarks: episodeMarks.isEmpty ? nil : episodeMarks,
+                               backdrops: backdrops.isEmpty ? nil : backdrops)
         Disk.save(st, to: "state-\(id).json")
     }
 }

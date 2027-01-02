@@ -265,9 +265,21 @@ struct PlayerScreen: View {
             }
 
             if model.buffering && model.errorText == nil {
-                ProgressView()
-                    .controlSize(.large)
-                    .tint(.white)
+                VStack(spacing: 14) {
+                    ProgressView()
+                        .controlSize(.large)
+                        .tint(.white)
+                    if let note = model.note {
+                        Text(note)
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(.white)
+                            .multilineTextAlignment(.center)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .background(Color.black.opacity(0.6), in: Capsule())
+                    }
+                }
+                .allowsHitTesting(false)
             }
 
             if let err = model.errorText {
@@ -636,7 +648,7 @@ struct PlayerScreen: View {
                 model.togglePause()
                 scheduleHide()
             }
-            .opacity(model.errorText == nil && !model.finished ? 1 : 0)
+            .opacity(model.errorText == nil && !model.finished && model.note == nil ? 1 : 0)
             if model.isLive {
                 if model.canSwitch {
                     roundButton("forward.end.fill", size: side, label: loc("Sonraki kanal", "Next channel")) {
@@ -1038,6 +1050,7 @@ struct PlayerScreen: View {
                 .font(compact ? .footnote : .callout)
                 .foregroundStyle(.white)
                 .multilineTextAlignment(.center)
+                .minimumScaleFactor(0.8)
                 .frame(maxWidth: 320)
             Button {
                 model.retry()

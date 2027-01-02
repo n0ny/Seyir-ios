@@ -183,7 +183,7 @@ struct WelcomeView: View {
             let r = try await AppStore.fetch(p)
             store.add(p, library: r.library, account: r.account)
         } catch {
-            demoError = error.localizedDescription
+            demoError = Errors.describe(error)
         }
         demoLoading = false
     }

@@ -47,7 +47,7 @@ struct HomeView: View {
                                 .padding(.horizontal, side)
                         } else if let m = heroFilm {
                             HeroCard(label: newFilms.isEmpty ? loc("Öne çıkan", "Featured") : loc("Yeni eklendi", "Just added"), title: m.name, sub: info(m),
-                                     progress: nil, button: loc("İzle", "Watch"), wide: nil, poster: m.posterURL, height: pad ? 280 : 236) { path.append(m) }
+                                     progress: nil, button: loc("İzle", "Watch"), wide: store.backdrops["m:" + m.key].flatMap { URL(string: $0) }, poster: m.posterURL, height: pad ? 280 : 236) { path.append(m) }
                                 .padding(.horizontal, side)
                         }
                         if !some.isEmpty { channelRow(loc("Kanallar", "Channels"), some, all: .all) }
@@ -92,6 +92,14 @@ struct HomeView: View {
                 .environment(\.theme, theme)
         }
         .onChange(of: store.activeId) { _ in path = NavigationPath() }
+        // Büyük kartın geniş görseli
+        .task(id: resume.first?.id ?? heroFilm.map { "m:" + $0.key }) {
+            if let r = resume.first {
+                await store.findBackdrop(r.target)
+            } else if let m = heroFilm {
+                await store.findBackdrop(.movie(m))
+            }
+        }
     }
 
     // MARK: - Üst satır

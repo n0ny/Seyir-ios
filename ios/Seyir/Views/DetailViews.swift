@@ -7,6 +7,7 @@ struct DetailHeader: View {
     @Environment(\.theme) private var theme
     @Environment(\.horizontalSizeClass) private var hSize
     let title: String
+    var original: String?
     let poster: URL?
     let backdrop: URL?
     let meta: [String]
@@ -16,13 +17,10 @@ struct DetailHeader: View {
         ZStack(alignment: .bottomLeading) {
             Group {
                 if let url = backdrop ?? poster {
-                    AsyncImage(url: url) { phase in
-                        if case .success(let img) = phase {
-                            img.resizable().scaledToFill()
-                        } else {
-                            theme.surface2
-                        }
-                    }
+                    RemoteImage(url: url, pixels: backdrop == nil ? 400 : 1280) { img in
+                        // Geniş görselin üstü kalsın, taşan kısım alttan kesilsin
+                        Color.clear.overlay(alignment: backdrop == nil ? .center : .top) { img.resizable().scaledToFill() }
+                    } placeholder: { theme.surface2 }
                 } else {
                     theme.surface2
                 }
@@ -40,13 +38,7 @@ struct DetailHeader: View {
             HStack(alignment: .bottom, spacing: 14) {
                 Group {
                     if let poster {
-                        AsyncImage(url: poster) { phase in
-                            if case .success(let img) = phase {
-                                img.resizable().scaledToFill()
-                            } else {
-                                theme.surface
-                            }
-                        }
+                        RemoteImage(url: poster, pixels: 700) { $0.resizable().scaledToFill() } placeholder: { theme.surface }
                     } else {
                         theme.surface.overlay(Image(systemName: "film").foregroundStyle(theme.textDim))
                     }
@@ -60,6 +52,12 @@ struct DetailHeader: View {
                         .font(.title3.weight(.heavy))
                         .foregroundStyle(theme.text)
                         .lineLimit(3)
+                    if let original {
+                        Text(original)
+                            .font(.footnote)
+                            .foregroundStyle(theme.textDim)
+                            .lineLimit(1)
+                    }
                     if !meta.isEmpty {
                         Text(meta.joined(separator: " · "))
                             .font(.footnote)
@@ -86,19 +84,33 @@ struct DetailInfo: View {
     @Environment(\.theme) private var theme
     let details: MediaDetails?
     let fallbackPlot: String?
+    var tmdb: TmdbInfo?
+    var series = false
+
+    private var plot: String? {
+        if let o = tmdb?.ozet, !o.trimmed.isEmpty { return o }
+        return details?.plot ?? fallbackPlot
+    }
+    private var directors: String? {
+        if let y = tmdb?.yonetmen, !y.isEmpty { return y.joined(separator: ", ") }
+        return details?.director
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if let plot = details?.plot ?? fallbackPlot, !plot.isEmpty {
+            if let plot, !plot.isEmpty {
                 Text(plot)
                     .font(.subheadline)
                     .foregroundStyle(theme.text.opacity(0.9))
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if let d = details?.director {
-                infoLine(loc("Yönetmen", "Director"), d)
+            if let d = directors {
+                infoLine(series && tmdb?.yonetmen?.isEmpty == false ? loc("Yaratıcı", "Created by") : loc("Yönetmen", "Director"), d)
             }
-            if let c = details?.cast {
+            if let c = tmdb?.oyuncular, !c.isEmpty {
+                CastRow(cast: c)
+                    .padding(.top, 4)
+            } else if let c = details?.cast {
                 infoLine(loc("Oyuncular", "Cast"), c)
             }
         }
@@ -185,26 +197,37 @@ struct MovieDetailView: View {
     @Environment(\.theme) private var theme
 
     @State private var details: MediaDetails?
+    /// Yalnız kesin eşleşmede gelir; yoksa her şey sağlayıcının bilgisiyle kalır
+    @State private var tmdb: TmdbInfo?
     @State private var playing: PlayRequest?
     @State private var pinRequest: PinRequest?
+
+    private var itemId: String { "m:" + movie.key }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                DetailHeader(title: movie.name,
-                             poster: movie.posterURL ?? details?.poster.flatMap { URL(string: $0) },
-                             backdrop: details?.backdrop.flatMap { URL(string: $0) },
+                DetailHeader(title: tmdb?.title ?? movie.name,
+                             original: tmdb?.originalTitle(for: tmdb?.title ?? movie.name),
+                             poster: movie.posterURL ?? (details?.poster ?? tmdb?.afis).flatMap { URL(string: $0) },
+                             backdrop: (tmdb?.arka ?? details?.backdrop).flatMap { URL(string: $0) },
                              meta: meta,
-                             rating: details?.rating ?? movie.rating)
+                             rating: tmdb?.puan ?? details?.rating ?? movie.rating)
 
                 VStack(alignment: .leading, spacing: 18) {
-                    buttons
+                    VStack(spacing: 10) {
+                        buttons
+                        if let u = tmdb?.trailerURL { TrailerButton(url: u) }
+                    }
                     if store.isGroupLocked(.vod, movie.group) {
                         Label(loc("Bu filmin grubu kilitli.", "This movie's group is locked."), systemImage: "lock.fill")
                             .font(.footnote)
                             .foregroundStyle(Color.orange)
                     }
-                    DetailInfo(details: details, fallbackPlot: nil)
+                    DetailInfo(details: details, fallbackPlot: nil, tmdb: tmdb)
+                    if let t = tmdb {
+                        TmdbNote(how: t.eslesme) { markWrong() }
+                    }
                 }
                 .padding(.horizontal, 16)
                 .padding(.bottom, 30)
@@ -214,7 +237,10 @@ struct MovieDetailView: View {
         }
         .background(theme.background.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
-        .task { await loadDetails() }
+        .task {
+            await loadDetails()
+            await enrich()
+        }
         .fullScreenCover(item: $playing) { req in
             PlayerScreen(request: req)
                 .environmentObject(store)
@@ -228,9 +254,9 @@ struct MovieDetailView: View {
 
     private var meta: [String] {
         var m: [String] = []
-        if let y = details?.year { m.append(y) }
-        if let d = details?.durationSecs, d > 0 { m.append(formatDuration(d)) }
-        if let g = details?.genre { m.append(g) }
+        if let y = tmdb?.year ?? details?.year { m.append(y) }
+        if let s = tmdb?.sure, s > 0 { m.append(formatDuration(Double(s) * 60)) } else if let d = details?.durationSecs, d > 0 { m.append(formatDuration(d)) }
+        if let g = tmdb?.genres ?? details?.genre { m.append(g) }
         if m.isEmpty, !movie.group.isEmpty { m.append(movie.group) }
         return m
     }
@@ -279,6 +305,25 @@ struct MovieDetailView: View {
         guard details == nil, let p = store.active, p.kind == .xtream, let sid = movie.streamId else { return }
         details = try? await XtreamAPI(p).movieInfo(sid)
     }
+
+    private func enrich() async {
+        guard tmdb == nil else { return }
+        var info: TmdbInfo?
+        if Tmdb.allowed(itemId) {
+            info = await Tmdb.lookup(tv: false, id: details?.tmdbId, name: movie.name, year: movie.year ?? details?.year,
+                                     durationSecs: details?.durationSecs)
+        }
+        guard !Task.isCancelled else { return }
+        if let info { withAnimation(.easeOut(duration: 0.25)) { tmdb = info } }
+        store.setBackdrop(itemId, info?.arka ?? details?.backdrop)
+    }
+
+    private func markWrong() {
+        Tmdb.markWrong(itemId)
+        store.removeBackdrop(itemId)
+        withAnimation(.easeOut(duration: 0.25)) { tmdb = nil }
+        store.setBackdrop(itemId, details?.backdrop)
+    }
 }
 
 // MARK: - Dizi
@@ -296,6 +341,8 @@ struct SeriesDetailView: View {
     @Environment(\.theme) private var theme
 
     @State private var details: MediaDetails?
+    /// Yalnız kesin eşleşmede gelir; yoksa her şey sağlayıcının bilgisiyle kalır
+    @State private var tmdb: TmdbInfo?
     @State private var episodes: [Episode] = []
     @State private var loading = false
     @State private var error: String?
@@ -304,24 +351,32 @@ struct SeriesDetailView: View {
     @State private var pinRequest: PinRequest?
 
     private var seasons: [Int] { Array(Set(episodes.map(\.season))).sorted() }
+    private var itemId: String { "s:" + series.id }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                DetailHeader(title: series.name,
-                             poster: series.posterURL ?? details?.poster.flatMap { URL(string: $0) },
-                             backdrop: details?.backdrop.flatMap { URL(string: $0) },
+                DetailHeader(title: tmdb?.title ?? series.name,
+                             original: tmdb?.originalTitle(for: tmdb?.title ?? series.name),
+                             poster: series.posterURL ?? (details?.poster ?? tmdb?.afis).flatMap { URL(string: $0) },
+                             backdrop: (tmdb?.arka ?? details?.backdrop).flatMap { URL(string: $0) },
                              meta: meta,
-                             rating: details?.rating ?? series.rating)
+                             rating: tmdb?.puan ?? details?.rating ?? series.rating)
 
                 VStack(alignment: .leading, spacing: 18) {
-                    buttons
+                    VStack(spacing: 10) {
+                        buttons
+                        if let u = tmdb?.trailerURL { TrailerButton(url: u) }
+                    }
                     if store.isGroupLocked(.ser, series.group) {
                         Label(loc("Bu dizinin grubu kilitli.", "This series' group is locked."), systemImage: "lock.fill")
                             .font(.footnote)
                             .foregroundStyle(Color.orange)
                     }
-                    DetailInfo(details: details, fallbackPlot: series.plot)
+                    DetailInfo(details: details, fallbackPlot: series.plot, tmdb: tmdb, series: true)
+                    if let t = tmdb {
+                        TmdbNote(how: t.eslesme) { markWrong() }
+                    }
 
                     if loading && episodes.isEmpty {
                         HStack { Spacer(); ProgressView(); Spacer() }.padding(.vertical, 20)
@@ -342,7 +397,10 @@ struct SeriesDetailView: View {
         }
         .background(theme.background.ignoresSafeArea())
         .navigationBarTitleDisplayMode(.inline)
-        .task { await load() }
+        .task {
+            await load()
+            await enrich()
+        }
         .fullScreenCover(item: $playing) { req in
             PlayerScreen(request: req)
                 .environmentObject(store)
@@ -356,9 +414,9 @@ struct SeriesDetailView: View {
 
     private var meta: [String] {
         var m: [String] = []
-        if let y = details?.year ?? series.year { m.append(y) }
+        if let y = tmdb?.year ?? details?.year ?? series.year { m.append(y) }
         if !seasons.isEmpty { m.append(loc("\(seasons.count) sezon", "\(seasons.count) season\(seasons.count == 1 ? "" : "s")")) }
-        if let g = details?.genre { m.append(g) }
+        if let g = tmdb?.genres ?? details?.genre { m.append(g) }
         return m
     }
 
@@ -508,7 +566,7 @@ struct SeriesDetailView: View {
                 episodes = r.episodes
                 if episodes.isEmpty { error = loc("Bu dizide bölüm bulunamadı.", "No episodes found for this series.") }
             } catch {
-                self.error = error.localizedDescription
+                self.error = Errors.describe(error)
             }
             loading = false
         }
@@ -521,6 +579,24 @@ struct SeriesDetailView: View {
         } else if let first = seasons.first {
             season = first
         }
+    }
+
+    private func enrich() async {
+        guard tmdb == nil else { return }
+        var info: TmdbInfo?
+        if Tmdb.allowed(itemId) {
+            info = await Tmdb.lookup(tv: true, id: details?.tmdbId, name: series.name, year: series.year ?? details?.year, durationSecs: nil)
+        }
+        guard !Task.isCancelled else { return }
+        if let info { withAnimation(.easeOut(duration: 0.25)) { tmdb = info } }
+        store.setBackdrop(itemId, info?.arka ?? details?.backdrop)
+    }
+
+    private func markWrong() {
+        Tmdb.markWrong(itemId)
+        store.removeBackdrop(itemId)
+        withAnimation(.easeOut(duration: 0.25)) { tmdb = nil }
+        store.setBackdrop(itemId, details?.backdrop)
     }
 }
 

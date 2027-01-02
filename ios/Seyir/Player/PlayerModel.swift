@@ -123,6 +123,32 @@ final class PlayerModel: ObservableObject {
     private var startTries = 0
     /// Kaldığın yerden açılamayan yayın bir kez de baştan açılıp sonra ilerletilir
     private var seekLater = false
+    // Kopan ya da donan yayına kendiliğinden yeniden bağlanma
+    /// Ekrandaki kısa bilgi ("Yeniden bağlanılıyor…")
+    @Published private(set) var note: String?
+    /// Sıradaki denemenin zamanı; internet yoksa gelmesi beklenir
+    private var retryAt: Date?
+    private var offlineTicks = 0
+    /// Son açılıştan beri hiç oynadı mı
+    private var playedSinceOpen = false
+    private var healthyTicks = 0
+    private var idleTicks = 0
+    private var stallTicks = 0
+    private var quietTicks = 0
+    private var lastWork: Int64 = 0
+    private var lastRead: Int64 = 0
+    private var lastTime: Int32 = 0
+    /// Açılıştan beri kaç kez ilerleme görüldü
+    private var moves = 0
+    private var frozen = false
+    /// Filmde ilerlemenin en son görüldüğü yer (VLC'nin süresi donmuş yayında da ilerliyor)
+    private var workPosition = 0.0
+    /// Filmin en son kesildiği yer (aynı yerde ikinci kez biterse dosya gerçekten orada bitiyordur)
+    private var cutAt = -100.0
+    private var resumeAt = 0.0
+    private var knownDuration = 0.0
+    private var keptTracks: (audio: Int32, subtitle: Int32)?
+    private static let waits: [Double] = [0, 2, 4, 6, 8]
     private var sleepEnd: Date?
     private var viewSize: CGSize = .zero
     // Arka plan
@@ -157,6 +183,7 @@ final class PlayerModel: ObservableObject {
     var hasPrevious: Bool { isLive ? canSwitch : index > 0 }
 
     func start() {
+        _ = NetWatch.shared
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         try? AVAudioSession.sharedInstance().setActive(true)
         play(at: index)
@@ -325,6 +352,9 @@ final class PlayerModel: ObservableObject {
         if isLive && i != index && list.indices.contains(index) { previousIndex = index }
         index = i
         reconnects = 0
+        cutAt = -100
+        knownDuration = 0
+        keptTracks = nil
         open(list[i])
     }
 
@@ -356,11 +386,17 @@ final class PlayerModel: ObservableObject {
 
     func retry() {
         reconnects = 0
+        cutAt = -100
         if !isLive && position > 5 { pendingStart = position }
         if let ch = current { open(ch) }
     }
 
     func togglePause() {
+        if retryAt != nil {
+            // Yeniden bağlanma sırasını bekliyor: hemen dene
+            retryAt = Date()
+            return
+        }
         if player.isPlaying {
             player.pause()
             paused = true
@@ -390,6 +426,8 @@ final class PlayerModel: ObservableObject {
     func seek(to seconds: Double) {
         guard !isLive, duration > 0 else { return }
         startTarget = nil
+        workPosition = seconds
+        stallTicks = 0
         let f = min(max(seconds / duration, 0), 0.999)
 #if VLC4
         player.position = f
@@ -639,12 +677,26 @@ final class PlayerModel: ObservableObject {
         finished = false
         everPlayed = false
         startedAt = Date()
+        note = nil
+        retryAt = nil
+        offlineTicks = 0
+        playedSinceOpen = false
+        healthyTicks = 0
+        idleTicks = 0
+        stallTicks = 0
+        quietTicks = 0
+        lastWork = 0
+        lastRead = 0
+        lastTime = 0
+        moves = 0
+        frozen = false
         audioTracks = []
         subtitleTracks = []
         currentAudio = -1
         currentSubtitle = -1
         boostApplied = false
         position = pendingStart
+        workPosition = pendingStart
         duration = 0
 
         pendingTracks = nil
@@ -735,16 +787,40 @@ final class PlayerModel: ObservableObject {
             if buffering { buffering = false }
             return
         }
+        if let at = retryAt {
+            waitForRetry(at)
+            return
+        }
+#if DEBUG
+        logState()
+#endif
         if player.isPlaying {
-            everPlayed = true
-            reconnects = 0
-            if buffering { buffering = false }
+            idleTicks = 0
+            if checkStall() { return }
+            if !playedSinceOpen {
+                // VLC daha bağlanırken de "oynuyor" der; görüntü ya da ses ilerlemeye başlayınca gerçekten oynuyordur
+                guard moves >= 2 else {
+                    if !buffering { buffering = true }
+                    let passed = Date().timeIntervalSince(startedAt)
+                    if passed > 40 || (passed > (everPlayed ? 15 : 25) && quietTicks >= 10) { timedOut() }
+                    return
+                }
+                everPlayed = true
+                playedSinceOpen = true
+            }
+            if !frozen {
+                healthyTicks += 1
+                // Dört saniye sorunsuz oynadıysa yeniden bağlanma tamamdır
+                if healthyTicks == 8 { reconnects = 0; keptTracks = nil }
+                if buffering { buffering = false }
+                if note != nil { note = nil }
+            }
             if errorText != nil { errorText = nil }
             if !boostApplied {
                 applyBoost()
                 boostApplied = true
             }
-            if !isLive { updateTime() }
+            if !isLive && !frozen { updateTime() }
             // Ses/altyazı izleri yayın başladıktan sonra gelir; ara ara tazele (arka planda görüntü izi kapalıyken dokunma)
             if !inBackground && (audioTracks.isEmpty || pendingTracks != nil || ticks % 8 == 0) { refreshTracks() }
             if pendingTracks != nil { restoreTracks() }
@@ -771,10 +847,17 @@ final class PlayerModel: ObservableObject {
             return
         }
         if st == .error {
-            fail(loc("Yayın açılamadı. Kanal şu an yayında olmayabilir.",
-                     "Could not open the stream. The channel may be offline right now."))
+            if recover() { return }
+            failOpen()
         } else if ended {
-            if !isLive && everPlayed {
+            // Yeni açılan yayında oynatıcı ilk anda "durdu" görünebilir
+            if everPlayed && !playedSinceOpen && Date().timeIntervalSince(startedAt) <= 3 { return }
+            if !isLive && everPlayed && cutShort {
+                // Film bitmeden kesildi: kaldığı yerden yeniden bağlan
+                cutAt = position
+                if recover() { return }
+                fail(loc("Bağlantı koptu. Kaldığın yer kaydedildi.", "The connection was lost. Your place is saved."), check: true)
+            } else if !isLive && everPlayed {
                 // Film/bölüm bitti
                 buffering = false
                 if duration > 0 { position = duration }
@@ -787,30 +870,164 @@ final class PlayerModel: ObservableObject {
                     finished = true
                     paused = true
                 }
-            } else if everPlayed && reconnects < 3, let ch = current {
-                // Canlı yayın koptu: kendiliğinden yeniden bağlan
-                reconnects += 1
-                let saved = reconnects
-                open(ch)
-                reconnects = saved
-                everPlayed = true
+            } else if recover() {
+                // Canlı yayın koptu: kendiliğinden yeniden bağlanıyor
+                return
             } else if everPlayed {
-                fail(loc("Yayın kesildi.", "The stream stopped."))
+                fail(loc("Yayın kesildi.", "The stream stopped."), check: true)
             } else if Date().timeIntervalSince(startedAt) > 3 {
-                fail(loc("Yayın açılamadı. Kanal şu an yayında olmayabilir.",
-                         "Could not open the stream. The channel may be offline right now."))
+                failOpen()
             }
         } else if st == .paused {
             if buffering { buffering = false }
             if !isLive { updateTime() }
         } else {
             if !paused && !buffering { buffering = true }
-            if (!everPlayed || reconnects > 0) && Date().timeIntervalSince(startedAt) > 25 {
-                player.stop()
-                fail(loc("Yayın zaman aşımına uğradı. Bağlantını ya da kanalı kontrol et.",
-                         "The stream timed out. Check your connection or the channel."))
-            }
+            idleTicks += 1
+            let late = Date().timeIntervalSince(startedAt) > (everPlayed ? 15 : 25)
+            // Oynarken takılıp 30 saniye dönmeyen yayın da yeniden açılır
+            if !playedSinceOpen ? late : (!paused && idleTicks > 60) { timedOut() }
         }
+    }
+
+    private func timedOut() {
+        player.stop()
+        if recover() { return }
+        fail(loc("Yayın zaman aşımına uğradı. Bağlantını ya da kanalı kontrol et.",
+                 "The stream timed out. Check your connection or the channel."), check: true)
+    }
+
+    // MARK: - Kendiliğinden yeniden bağlanma
+
+    /// Film sonuna gelmeden mi durdu (kaldığın yer kuralıyla aynı: %95 ya da son bir dakika bitmiş sayılır)
+    private var cutShort: Bool {
+        let total = max(duration, knownDuration)
+        guard total > 0, position / total < 0.95, total - position > 60 else { return false }
+        return !(playedSinceOpen && abs(position - cutAt) < 5)
+    }
+
+    /// Oynarken kopan yayını yeniden açmak üzere sıraya koyar. Deneme hakkı bittiyse false.
+    private func recover() -> Bool {
+        guard everPlayed, reconnects < PlayerModel.waits.count, current != nil else { return false }
+        if !isLive {
+            resumeAt = startTarget ?? position
+            if duration > 0 { knownDuration = duration }
+        }
+        if playedSinceOpen && (currentAudio >= 0 || currentSubtitle >= 0) { keptTracks = (currentAudio, currentSubtitle) }
+        let wait = PlayerModel.waits[reconnects]
+        reconnects += 1
+        offlineTicks = 0
+        buffering = true
+        note = reconnectNote
+        retryAt = Date().addingTimeInterval(wait)
+        // Beklerken bağlantı açık kalmasın (sağlayıcının aynı anda izleme sınırı). Küçük pencere açıkken
+        // durdurma: pencere kapanabilir.
+#if VLC4
+        let small = vlcPiPActive
+#else
+        let small = false
+#endif
+        if !small && (wait > 0 || player.isPlaying) { player.stop() }
+        return true
+    }
+
+    private var reconnectNote: String {
+        NetWatch.shared.online ? loc("Yeniden bağlanılıyor…", "Reconnecting…")
+                               : loc("İnternet bağlantısı yok. Gelince devam edecek.", "No internet connection. Playback will continue when it's back.")
+    }
+
+    private func waitForRetry(_ at: Date) {
+        if !buffering { buffering = true }
+        let n = reconnectNote
+        if note != n { note = n }
+        guard NetWatch.shared.online else {
+            offlineTicks += 1
+            // Beş dakika internet gelmediyse bırak
+            if offlineTicks > 600 {
+                retryAt = nil
+                fail(loc("İnternet bağlantın yok. Bağlantı gelince tekrar dene.", "You're offline. Try again when your connection is back."))
+            }
+            return
+        }
+        guard Date() >= at, let ch = current else { return }
+        let n0 = reconnects, kept = keptTracks, total = knownDuration, at0 = resumeAt
+        pendingStart = isLive ? 0 : at0
+        // Denemelerin yarısında önce başlatılıp sonra ilerletilir (bazı sunucular ileriden açmaya izin vermiyor)
+        seekLater = n0 % 2 == 0
+        open(ch)
+        // open() sayaçları sıfırlar; bu bir devam denemesi
+        reconnects = n0
+        everPlayed = true
+        note = n
+        if !isLive { duration = total; position = at0 }
+        if let k = kept { pendingTracks = (audio: k.audio, subtitle: k.subtitle, until: Date().addingTimeInterval(20)) }
+    }
+
+    /// VLC donan yayında da "oynuyor" der. Görüntü de ses de ilerlemiyor ve veri gelmiyorsa yayın donmuştur.
+    private func checkStall() -> Bool {
+#if !VLC4
+        moves = 99
+        return false
+#else
+        let c = counters()
+        if c.read != lastRead { lastRead = c.read; quietTicks = 0 } else { quietTicks += 1 }
+        let worked = c.work != lastWork
+        // Süre yalnız oynamanın başladığını anlamaya yarar (ileri sarmada bir anda atlar, o sayılmaz);
+        // donmuş yayında da ilerlediği için donma sayaçlardan anlaşılır
+        let t = player.time.intValue
+        if worked || (1..<3000).contains(t - lastTime) { moves += 1 }
+        lastTime = t
+        if worked {
+            lastWork = c.work
+            workPosition = startTarget ?? position
+            stallTicks = 0
+            frozen = false
+            return false
+        }
+        // Daha hiç oynamadıysa süre sınırına tick bakar; sayaç hiç gelmiyorsa donma anlaşılamaz
+        guard playedSinceOpen, lastWork > 0 else { return false }
+        stallTicks += 1
+        // Filmde VLC sayaçları 15 saniyeye kadar geç güncelleyebiliyor; düzgün oynayan filme dokunmamak için daha uzun beklenir
+        if !frozen && stallTicks >= (isLive ? 4 : 40) {
+            frozen = true
+            healthyTicks = 0
+            buffering = true
+            if !isLive { position = workPosition }
+        }
+        // Veri hâlâ geliyorsa bağlantı yavaştır, arabelleğin dolmasını bekle
+        let limit = isLive ? 16 : 56
+        guard (stallTicks >= limit && quietTicks >= 12) || (stallTicks >= 80 && !inBackground) else { return false }
+        if !isLive { position = workPosition }
+        return recover()
+#endif
+    }
+
+#if VLC4
+    /// Yayının ilerlediğini gösteren sayaçlar: ağdan okunan veri; çözülen ve gösterilen görüntü + ses
+    private func counters() -> (read: Int64, work: Int64) {
+        guard let s = player.media?.statistics else { return (0, 0) }
+        return (Int64(s.readBytes), Int64(s.displayedPictures) + Int64(s.decodedVideo) + Int64(s.decodedAudio) + Int64(s.playedAudioBuffers))
+    }
+#endif
+
+#if DEBUG
+    /// Deneme: -uiPlayerLog YES
+    private func logState() {
+        guard ticks % 2 == 0, UserDefaults.standard.bool(forKey: "uiPlayerLog") else { return }
+#if VLC4
+        let c = counters()
+        NSLog("OYNATICI durum=%d oynuyor=%d zaman=%d okunan=%lld is=%lld konum=%.0f sure=%.0f deneme=%d takili=%d sessiz=%d",
+              player.state.rawValue, player.isPlaying ? 1 : 0, player.time.intValue, c.read, c.work,
+              position, duration, reconnects, stallTicks, quietTicks)
+#endif
+    }
+#endif
+
+    private func failOpen() {
+        fail(isLive ? loc("Yayın açılamadı. Kanal şu an yayında olmayabilir.",
+                          "Could not open the stream. The channel may be offline right now.")
+                    : loc("Açılamadı. Sağlayıcı bu içeriği şu an göndermiyor olabilir.",
+                          "Could not open this title. Your provider may not be sending it right now."), check: true)
     }
 
     private func goToStart() {
@@ -842,9 +1059,22 @@ final class PlayerModel: ObservableObject {
         }
     }
 
-    private func fail(_ text: String) {
+    /// [check] açıksa sebep arkadan araştırılır, anlaşılırsa yazı onunla değişir
+    private func fail(_ text: String, check: Bool = false) {
         buffering = false
+        note = nil
+        retryAt = nil
         errorText = text
+        if !isLive && duration == 0 { duration = knownDuration }
+        guard check, let address = current?.url else { return }
+        let live = isLive
+        Task { @MainActor [weak self] in
+            // Oynatıcının bağlantısı kapansın (sağlayıcının aynı anda izleme sınırı)
+            try? await Task.sleep(nanoseconds: 700_000_000)
+            let reason = await StreamCheck.reason(address, live: live)
+            guard let self, let reason, self.errorText == text, self.current?.url == address else { return }
+            self.errorText = reason
+        }
     }
 
     func refreshTracks() {

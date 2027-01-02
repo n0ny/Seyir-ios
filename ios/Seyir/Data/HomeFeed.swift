@@ -67,18 +67,21 @@ struct ResumeItem: Identifiable {
     enum Target {
         case movie(VodItem)
         case series(SeriesItem)
+
+        var id: String {
+            switch self {
+            case .movie(let m): return "m:" + m.key
+            case .series(let s): return "s:" + s.id
+            }
+        }
     }
 
     let target: Target
     let progress: WatchProgress
     var mark: EpisodeMark?
+    var backdrop: String?
 
-    var id: String {
-        switch target {
-        case .movie(let m): return "m:" + m.key
-        case .series(let s): return "s:" + s.id
-        }
-    }
+    var id: String { target.id }
 
     var title: String {
         switch target {
@@ -94,8 +97,9 @@ struct ResumeItem: Identifiable {
         }
     }
 
-    /// Bölümün kendi (yatay) görseli varsa o
+    /// Filmin/dizinin geniş görseli, yoksa bölümün kendi (yatay) görseli
     var wide: URL? {
+        if let b = backdrop, let u = URL(string: b) { return u }
         guard case .series(let s) = target, let i = mark?.image, !i.isEmpty, i != s.poster else { return nil }
         return URL(string: i)
     }

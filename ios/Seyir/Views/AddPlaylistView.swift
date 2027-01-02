@@ -275,11 +275,11 @@ struct AddPlaylistForm: View {
         }
 
         do {
-            let r = try await AppStore.fetch(p)
-            store.add(p, library: r.library, account: r.account)
+            let r = try await AppStore.fetchNew(p)
+            store.add(r.playlist, library: r.library, account: r.account)
             onDone()
         } catch {
-            self.error = error.localizedDescription
+            self.error = Errors.describe(error)
         }
     }
 }

@@ -9,7 +9,7 @@ struct PrivacyView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    Text(loc("Son güncelleme: 28 Kasım 2026 · iOS", "Last updated: 28 November 2026 · iOS"))
+                    Text(loc("Son güncelleme: 2 Ocak 2027 · iOS", "Last updated: 2 January 2027 · iOS"))
                         .font(.footnote)
                         .foregroundStyle(theme.textDim)
 
@@ -53,6 +53,8 @@ struct PrivacyView: View {
                             "Streams, posters and channel logos come directly from your provider; its privacy rules apply."),
                         loc("\"Demo ile dene\" herkese açık test yayınlarını ve açık lisanslı filmleri yükler.",
                             "\"Try the demo\" loads public test streams and open-license films."),
+                        loc("\"Zengin film bilgisi\" açıksa film ve dizi adları oyuncu, fragman ve görsel için sunucumuz üzerinden TMDB'de aranır; kim olduğun ve listen gönderilmez. Ayarlar'dan kapatabilirsin.",
+                            "If \"Rich movie details\" is on, movie and series titles are looked up on TMDB through our server for cast, trailers and images; who you are and your list are not sent. You can turn it off in Settings."),
                     ])
 
                     card(loc("Diğer", "Other"), bullets: [

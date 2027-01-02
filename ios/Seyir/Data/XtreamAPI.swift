@@ -399,6 +399,7 @@ struct MediaDetails {
     var backdrop: String?
     var poster: String?
     var trailer: String?
+    var tmdbId: Int?
 
     init(info: [String: Any]) {
         func s(_ k: String) -> String? {
@@ -424,6 +425,7 @@ struct MediaDetails {
         }
         poster = s("movie_image") ?? s("cover_big") ?? s("cover")
         trailer = s("youtube_trailer")
+        tmdbId = (s("tmdb_id") ?? s("tmdb")).flatMap { Int($0) }.flatMap { $0 > 0 ? $0 : nil }
     }
 
     init() {}
